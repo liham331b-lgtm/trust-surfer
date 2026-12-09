@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>TRUST SURFER — No-Coin Challenge</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HUD EN COURSE -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-box">
+        <span class="hud-label">SCORE</span>
+        <span id="hud-score" class="hud-value">0</span>
+      </div>
+      <div class="hud-box timer-box">
+        <span class="hud-label">CHRONO SURVIE</span>
+        <span id="hud-timer" class="hud-value">00:00.00</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">DISTANCE</span>
+        <span id="hud-distance" class="hud-value">0 m</span>
+      </div>
+    </div>
+    <div id="nocoin-warning">⚠️ MODE NO-COIN : ÉVITE TOUTES LES PIÈCES !</div>
+    <div id="shield-badge" class="hidden">🛡️ BOUCLIER ACTIF</div>
+  </div>
+
+  <!-- MENU PRINCIPAL -->
+  <div id="menu-main" class="overlay active">
+    <div class="top-bar">
+      <div class="stat-pill">🏆 RECORD : <span id="menu-best-score">0</span></div>
+      <div class="stat-pill">⏱️ MEILLEUR TEMPS : <span id="menu-best-time">00:00.00</span></div>
+      <div class="stat-pill coin-pill" id="coin-counter-box">🪙 <span id="menu-coins">0</span></div>
+    </div>
+
+    <div class="hero-center">
+      <div class="badge-mode">NO-COIN EDITION</div>
+      <h1 class="game-logo">TRUST<span>SURFER</span></h1>
+      <p class="subtitle">Cours. Esquive. Ne touche aucune pièce.</p>
+
+      <div class="menu-buttons">
+        <button id="btn-play" class="btn btn-primary">▶ JOUER</button>
+        <button id="btn-shop" class="btn btn-secondary">🛒 BOUTIQUE</button>
+        <button id="btn-characters" class="btn btn-secondary">🏃 PERSONNAGES</button>
+        <button id="btn-settings" class="btn btn-secondary">⚙️ PARAMÈTRES</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOUTIQUE AMÉLIORATIONS -->
+  <div id="menu-shop" class="overlay hidden">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>🛒 BOUTIQUE & AMÉLIORATIONS</h2>
+        <div class="stat-pill coin-pill">🪙 <span id="shop-coins">0</span></div>
+      </div>
+      <div id="shop-items" class="grid-list"></div>
+      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+    </div>
+  </div>
+
+  <!-- PERSONNAGES -->
+  <div id="menu-characters" class="overlay hidden">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>🏃 PERSONNAGES</h2>
+        <div class="stat-pill coin-pill">🪙 <span id="char-coins">0</span></div>
+      </div>
+      <div id="character-items" class="grid-list"></div>
+      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+    </div>
+  </div>
+
+  <!-- PARAMÈTRES -->
+  <div id="menu-settings" class="overlay hidden">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>⚙️ PARAMÈTRES</h2>
+      </div>
+      <div class="settings-list">
+        <label class="setting-row">
+          <span>Effets sonores (Audio Web)</span>
+          <input type="checkbox" id="set-sound" checked />
+        </label>
+        <label class="setting-row">
+          <span>Qualité graphique élevée (Ombres & Lumières)</span>
+          <input type="checkbox" id="set-quality" checked />
+        </label>
+        <button id="btn-reset-save" class="btn btn-danger">🗑️ RÉINITIALISER LA SAUVEGARDE</button>
+      </div>
+      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+    </div>
+  </div>
+
+  <!-- GAME OVER -->
+  <div id="menu-gameover" class="overlay hidden">
+    <div class="panel gameover-panel">
+      <h2 class="gameover-title">GAME OVER</h2>
+      <p id="gameover-reason" class="gameover-reason">Collision détectée !</p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <span>SCORE</span>
+          <strong id="go-score">0</strong>
+        </div>
+        <div class="stat-card">
+          <span>TEMPS SURVÉCU</span>
+          <strong id="go-time">00:00.00</strong>
+        </div>
+        <div class="stat-card">
+          <span>DISTANCE</span>
+          <strong id="go-distance">0 m</strong>
+        </div>
+        <div class="stat-card">
+          <span>PRIME DE SURVIE</span>
+          <strong id="go-reward">+0 🪙</strong>
+        </div>
+        <div class="stat-card full">
+          <span>MEILLEUR SCORE</span>
+          <strong id="go-best">0</strong>
+        </div>
+      </div>
+
+      <div class="menu-buttons">
+        <button id="btn-replay" class="btn btn-primary">↻ REJOUER</button>
+        <button id="btn-go-menu" class="btn btn-secondary">🏠 MENU PRINCIPAL</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
