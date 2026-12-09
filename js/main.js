@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { tryLoadGLB, createHumanoidRunner, createDetailedTrain, createCoinMesh } from './assets3d.js';
 import { createRailwayWorld, RAIL_LANES } from './worldBuilder.js';
+import { RailwayAudio } from './audioRailway.js';
 
 const SAVE_KEY = 'trust_surfer_nocoin_save_v1';
 
@@ -59,34 +60,11 @@ function loadSave() {
 }
 
 let save = loadSave();
+const railwayAudio = new RailwayAudio(() => Boolean(save.settings.sound));
+
 function persistSave() {
   localStorage.setItem(SAVE_KEY, JSON.stringify(save));
   refreshAllUI();
-}
-
-// --- WEB AUDIO ---
-let audioCtx = null;
-function playTone(freq, duration, type = 'sine', gainVal = 0.08) {
-  if (!save.settings.sound) return;
-  try {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AC();
-    }
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-    gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start();
-    osc.stop(audioCtx.currentTime + duration);
-  } catch {
-    // Ignore restricted audio context
-  }
 }
 
 function formatChrono(ms) {
@@ -170,7 +148,7 @@ function renderShop() {
           if (save.coins >= item.price) {
             save.coins -= item.price;
             save.upgrades[item.id] = true;
-            playTone(640, 0.14, 'triangle', 0.1);
+            railwayAudio.playCoinPickup();
             persistSave();
           }
         });
@@ -188,7 +166,7 @@ function renderShop() {
           if (save.coins >= cost) {
             save.coins -= cost;
             save.upgrades[item.id] = lvl + 1;
-            playTone(680, 0.14, 'triangle', 0.1);
+            railwayAudio.playCoinPickup();
             persistSave();
           }
         });
@@ -228,7 +206,7 @@ function renderCharacters() {
       btn.textContent = 'ÉQUIPER';
       btn.addEventListener('click', () => {
         save.selectedChar = char.id;
-        playTone(540, 0.12, 'sine', 0.08);
+        railwayAudio.playJump();
         persistSave();
       });
     } else {
@@ -238,7 +216,7 @@ function renderCharacters() {
           save.coins -= char.price;
           save.ownedChars.push(char.id);
           save.selectedChar = char.id;
-          playTone(740, 0.16, 'triangle', 0.1);
+          railwayAudio.playCoinPickup();
           persistSave();
         }
       });
@@ -252,7 +230,7 @@ function renderCharacters() {
 // --- THREE.JS SETUP ---
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050914);
-scene.fog = new THREE.FogExp2(0x050914, 0.013);
+scene.fog = new THREE.FogExp2(0x050914, 0.012);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 260);
 camera.position.set(0, 4.6, 9.2);
@@ -262,17 +240,17 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.12;
 
-const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.15);
+const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.2);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.6);
+const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.65);
 dirLight.position.set(9, 18, 12);
 dirLight.shadow.mapSize.set(1024, 1024);
 dirLight.shadow.camera.near = 1;
-dirLight.shadow.camera.far = 90;
-const dCam = 18;
+dirLight.shadow.camera.far = 95;
+const dCam = 20;
 dirLight.shadow.camera.left = -dCam;
 dirLight.shadow.camera.right = dCam;
 dirLight.shadow.camera.top = dCam;
@@ -281,7 +259,6 @@ scene.add(dirLight);
 
 const world = createRailwayWorld(scene);
 
-// Player holder & humanoid rig
 const playerHolder = new THREE.Group();
 playerHolder.position.set(RAIL_LANES[1], 0, 3.5);
 scene.add(playerHolder);
@@ -314,11 +291,11 @@ function applyQualitySettings() {
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   dirLight.castShadow = high;
-  dirLight.intensity = high ? 1.6 : 1.15;
-  scene.fog.density = high ? 0.013 : 0.008;
+  dirLight.intensity = high ? 1.65 : 1.15;
+  scene.fog.density = high ? 0.012 : 0.008;
 }
 
-// --- OBSTACLES & TRAINS ---
+// --- OBSTACLES, TRAINS & COINS ---
 const obstacles = [];
 const coins = [];
 
@@ -383,33 +360,32 @@ function createObstacleMesh(type) {
   return { mesh: g, hitW: 1.3, minY: 1.75, maxY: 3.15, reqJump: false, reqCrouch: true };
 }
 
-function spawnCoinLine(laneIdx, startZ, count, spacing = 4.2, arcLift = 0) {
+function spawnCoinLine(laneIdx, startZ, count, spacing = 3.8, arcLift = 0, baseElevation = 1.05) {
   for (let i = 0; i < count; i++) {
     const coin = createCoinMesh();
     const t = count > 1 ? i / (count - 1) : 0.5;
     const arcY = arcLift > 0 ? Math.sin(t * Math.PI) * arcLift : 0;
     const x = RAIL_LANES[laneIdx];
-    const y = 1.05 + arcY;
+    const y = baseElevation + arcY;
     const z = startZ - i * spacing;
     coin.position.set(x, y, z);
     coin.castShadow = Boolean(save.settings.highQuality);
     scene.add(coin);
-    coins.push({ mesh: coin, x, y, z });
+    coins.push({ mesh: coin, x, y, z, phase: i * 0.45 });
   }
 }
 
-function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28) {
+function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28, wagons = 2, options = {}) {
   const isPassenger = Math.random() < 0.62;
-  const length = isPassenger ? 24 : 28;
-  const train = createDetailedTrain(isPassenger ? 'passenger' : 'freight', length);
+  const train = createDetailedTrain(isPassenger ? 'passenger' : 'freight', wagons, options);
   train.group.position.set(RAIL_LANES[laneIdx], 0, zPos);
   scene.add(train.group);
 
   let speedZ = 0;
   if (mode === 'oncoming') {
-    speedZ = runSpeed * 0.55 + 10;
+    speedZ = runSpeed * 0.52 + 9;
   } else if (mode === 'adjacent_cruise') {
-    speedZ = runSpeed * 0.25;
+    speedZ = runSpeed * 0.24;
   }
 
   obstacles.push({
@@ -417,13 +393,17 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28) {
     mode,
     mesh: train.group,
     wheels: train.wheels,
+    ramps: train.ramps || [],
+    roofY: train.roofY,
+    climbable: Boolean(options.climbable || (train.ramps && train.ramps.length > 0)),
     lane: laneIdx,
     z: zPos,
     speedZ,
-    hitW: 1.32,
-    hitHalfZ: length / 2,
+    hitW: 1.34,
+    hitHalfZ: train.length / 2,
     minY: 0,
-    maxY: train.height
+    maxY: train.height,
+    announcedPass: false
   });
 }
 
@@ -439,6 +419,9 @@ function spawnObstacle(type, laneIdx, zPos) {
     kind: type,
     mesh: spec.mesh,
     wheels: [],
+    ramps: [],
+    roofY: 0,
+    climbable: false,
     lane: laneIdx,
     z: zPos,
     speedZ: 0,
@@ -452,28 +435,38 @@ function spawnObstacle(type, laneIdx, zPos) {
 }
 
 function generateWave(sec, runSpeed) {
-  const baseZ = -105;
+  const baseZ = -108;
   const difficulty = Math.min(1, sec / 90);
   const safeLane = Math.floor(Math.random() * 3);
   const otherLanes = [0, 1, 2].filter((l) => l !== safeLane);
 
   const roll = Math.random();
 
-  if (roll < 0.34) {
-    const trainLane = otherLanes[0];
-    const trainMode =
-      sec > 12 && Math.random() < 0.35 + difficulty * 0.25
+  if (roll < 0.36) {
+    // Train with ramp(s) so player can climb onto the roof, run across it, and collect roof coins
+    const climbLane = safeLane;
+    const wagons = 2 + (Math.random() < 0.45 ? 1 : 0);
+    const hasRear = true;
+    const hasFront = Math.random() < 0.5;
+    spawnTrain(climbLane, baseZ, 'stationary', runSpeed, wagons, {
+      climbable: true,
+      hasRearRamp: hasRear,
+      hasFrontRamp: hasFront
+    });
+
+    const trainData = createDetailedTrain('passenger', wagons, {});
+    const roofCoinY = trainData.roofY + 1.05;
+    spawnCoinLine(climbLane, baseZ + wagons * 7.5 - 3, 4, 3.6, 0, roofCoinY);
+
+    // Adjacent dynamic train (oncoming or passing) on another lane
+    const mode =
+      sec > 10 && Math.random() < 0.4 + difficulty * 0.25
         ? 'oncoming'
-        : Math.random() < 0.5
-        ? 'adjacent_cruise'
-        : 'stationary';
-    spawnTrain(trainLane, baseZ, trainMode, runSpeed);
-
-    if (difficulty > 0.25 && Math.random() < 0.45 + difficulty * 0.3) {
-      spawnTrain(otherLanes[1], baseZ - 14, 'stationary', runSpeed);
+        : 'adjacent_cruise';
+    spawnTrain(otherLanes[0], baseZ - 10, mode, runSpeed, 2, { climbable: false });
+    if (mode === 'oncoming') {
+      railwayAudio.playChouChou();
     }
-
-    spawnCoinLine(safeLane, baseZ + 6, 4, 3.8, 0);
   } else if (roll < 0.64) {
     const jumpTypes = ['rail_barrier', 'work_barrier', 'crate', 'concrete'];
     const t1 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
@@ -484,7 +477,7 @@ function generateWave(sec, runSpeed) {
       const t2 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
       spawnObstacle(t2, otherLanes[0], baseZ - 6);
     }
-  } else if (roll < 0.86) {
+  } else if (roll < 0.85) {
     spawnObstacle('overhead', safeLane, baseZ);
     spawnCoinLine(safeLane, baseZ + 4, 3, 3.5, 0);
     spawnObstacle('post', otherLanes[0], baseZ - 4);
@@ -503,26 +496,60 @@ function clearEntities() {
   coins.length = 0;
 }
 
-// --- GAME PHASE & INPUTS ---
+// --- GAME PHASE & ZERO-DELAY INPUTS ---
 let phase = 'menu';
 let laneIdx = 1;
 let vy = 0;
 let crouchTimer = 0;
+let wasAirborne = false;
+let wasOnTrain = false;
 let elapsedMs = 0;
 let distanceM = 0;
 let score = 0;
 let shieldActive = false;
-let waveTimer = 0.4;
+let waveTimer = 0.45;
+let lastZone = 'station';
+
+function currentSupportHeight(x, z) {
+  let supportY = 0;
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (obs.kind !== 'train' || !obs.climbable) continue;
+    const dx = Math.abs(obs.mesh.position.x - x);
+    if (dx > obs.hitW + 0.15) continue;
+
+    const relZ = z - obs.z;
+    // Check sloped ramps first
+    for (let r = 0; r < obs.ramps.length; r++) {
+      const ramp = obs.ramps[r];
+      if (relZ <= ramp.zNear && relZ >= ramp.zFar) {
+        const progress =
+          ramp.endSign > 0
+            ? THREE.MathUtils.clamp((ramp.zNear - relZ) / ramp.length, 0, 1)
+            : THREE.MathUtils.clamp((relZ - ramp.zFar) / ramp.length, 0, 1);
+        supportY = Math.max(supportY, progress * ramp.roofY);
+      }
+    }
+
+    // Check flat train roof
+    if (Math.abs(relZ) <= obs.hitHalfZ + 0.25) {
+      supportY = Math.max(supportY, obs.roofY);
+    }
+  }
+  return supportY;
+}
 
 function startRun() {
   clearEntities();
   laneIdx = 1;
   vy = 0;
   crouchTimer = 0;
+  wasAirborne = false;
+  wasOnTrain = false;
   elapsedMs = 0;
   distanceM = 0;
   score = 0;
-  waveTimer = 0.4;
+  waveTimer = 0.45;
 
   shieldActive = Boolean(save.upgrades.shieldStart);
   if (shieldActive) {
@@ -534,37 +561,44 @@ function startRun() {
   playerHolder.position.set(RAIL_LANES[laneIdx], 0, 3.5);
   playerHolder.rotation.set(0, 0, 0);
   runnerRig?.setState('run');
+  runnerRig?.triggerImpulse();
 
   phase = 'playing';
   showScreen(null);
-  playTone(480, 0.12, 'triangle', 0.08);
+  railwayAudio.playChouChou();
 }
 
 function triggerJump() {
   if (phase !== 'playing') return;
-  if (playerHolder.position.y <= 0.05) {
-    vy = 13.2;
-    crouchTimer = 0;
+  const groundY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
+  if (playerHolder.position.y <= groundY + 0.12) {
+    vy = 13.6;
+    crouchTimer = 0; // Immediate cancel of slide on jump
     runnerRig?.setState('jump');
-    playTone(540, 0.12, 'sine', 0.08);
+    runnerRig?.triggerImpulse();
+    railwayAudio.playJump();
   }
 }
 
 function triggerSinglePressCrouch() {
   if (phase !== 'playing') return;
-  crouchTimer = 0.75;
-  if (playerHolder.position.y > 0.05) {
-    vy = Math.min(vy, -22);
+  crouchTimer = 0.68;
+  const groundY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
+  if (playerHolder.position.y > groundY + 0.08) {
+    vy = Math.min(vy, -24); // Fast drop into slide
   }
   runnerRig?.setState('slide');
-  playTone(250, 0.11, 'triangle', 0.08);
+  runnerRig?.triggerImpulse();
+  railwayAudio.playSlide();
 }
 
 function endRun(reason) {
   phase = 'gameover';
   crouchTimer = 0;
   runnerRig?.setState('crash');
-  playTone(155, 0.32, 'sawtooth', 0.11);
+  railwayAudio.playBrake();
+  railwayAudio.playCrash();
+  railwayAudio.updateContinuous(false, 0);
 
   const finalScore = Math.floor(score);
   const boostMult = 1 + Number(save.upgrades.scoreBoost || 0) * 0.25;
@@ -594,12 +628,12 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'q' || e.key === 'Q') {
     if (laneIdx > 0) {
       laneIdx -= 1;
-      playTone(400, 0.06, 'sine', 0.06);
+      crouchTimer = 0; // Instant lane switch without input lock
     }
   } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
     if (laneIdx < 2) {
       laneIdx += 1;
-      playTone(440, 0.06, 'sine', 0.06);
+      crouchTimer = 0;
     }
   } else if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w' || e.key === 'W' || e.key === 'z' || e.key === 'Z') {
     triggerJump();
@@ -621,10 +655,9 @@ window.addEventListener('touchend', (e) => {
   if (phase !== 'playing' || e.changedTouches.length === 0) return;
   const dx = e.changedTouches[0].clientX - touchStartX;
   const dy = e.changedTouches[0].clientY - touchStartY;
-  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 26) {
+  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 24) {
     laneIdx = dx < 0 ? Math.max(0, laneIdx - 1) : Math.min(2, laneIdx + 1);
-    playTone(420, 0.06, 'sine', 0.06);
-  } else if (Math.abs(dy) > 26) {
+  } else if (Math.abs(dy) > 24) {
     if (dy < 0) triggerJump();
     else triggerSinglePressCrouch();
   }
@@ -639,6 +672,7 @@ document.getElementById('btn-settings').addEventListener('click', () => showScre
 document.getElementById('btn-go-menu').addEventListener('click', () => {
   phase = 'menu';
   clearEntities();
+  railwayAudio.updateContinuous(false, 0);
   runnerRig?.setState('run');
   showScreen('menu-main');
 });
@@ -682,32 +716,67 @@ function animate(now) {
   if (phase === 'playing') {
     elapsedMs += dt * 1000;
     const sec = elapsedMs / 1000;
-    const runSpeed = Math.min(52, 28 + sec * 0.42);
+    const runSpeed = Math.min(54, 29 + sec * 0.44);
     const boostMult = 1 + Number(save.upgrades.scoreBoost || 0) * 0.25;
 
     distanceM += runSpeed * dt;
     score += runSpeed * dt * 2.5 * boostMult;
 
+    // Zone ambience shifts along distance
+    const zoneCycle = Math.floor(distanceM / 180) % 3;
+    const zoneName = zoneCycle === 0 ? 'station' : zoneCycle === 1 ? 'tunnel' : 'open';
+    if (zoneName !== lastZone) {
+      lastZone = zoneName;
+      railwayAudio.setZone(zoneName);
+    }
+    railwayAudio.updateContinuous(true, (runSpeed - 25) / 28);
+
     world.updateWorld(dt, runSpeed, Boolean(save.settings.highQuality));
 
+    // Smooth lane transition & dynamic lean
     const targetX = RAIL_LANES[laneIdx];
     const prevX = playerHolder.position.x;
-    playerHolder.position.x += (targetX - playerHolder.position.x) * Math.min(1, dt * 19);
-    playerHolder.rotation.z = THREE.MathUtils.clamp((prevX - playerHolder.position.x) * 0.14, -0.22, 0.22);
+    playerHolder.position.x += (targetX - playerHolder.position.x) * Math.min(1, dt * 22);
+    playerHolder.rotation.z = THREE.MathUtils.clamp((prevX - playerHolder.position.x) * 0.16, -0.24, 0.24);
 
     if (crouchTimer > 0) {
       crouchTimer = Math.max(0, crouchTimer - dt);
     }
     const isCrouching = crouchTimer > 0;
 
-    vy += -31 * dt;
-    playerHolder.position.y += vy * dt;
-    if (playerHolder.position.y <= 0) {
-      playerHolder.position.y = 0;
+    // Support height from sloped train ramps & train roofs
+    const supportY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
+    const onTrainNow = supportY > 0.15 && playerHolder.position.y <= supportY + 0.16 && vy <= 0.5;
+
+    if (onTrainNow) {
+      if (wasAirborne || !wasOnTrain) {
+        railwayAudio.playLand(true);
+        runnerRig?.triggerImpulse();
+      }
+      playerHolder.position.y = supportY;
       vy = 0;
+      wasAirborne = false;
+      wasOnTrain = true;
+    } else {
+      vy += -32 * dt;
+      playerHolder.position.y += vy * dt;
+
+      if (playerHolder.position.y <= 0) {
+        if (wasAirborne || wasOnTrain) {
+          railwayAudio.playLand(false);
+          runnerRig?.triggerImpulse();
+        }
+        playerHolder.position.y = 0;
+        vy = 0;
+        wasAirborne = false;
+        wasOnTrain = false;
+      } else {
+        wasAirborne = true;
+        wasOnTrain = false;
+      }
     }
 
-    if (playerHolder.position.y > 0.08) {
+    if (playerHolder.position.y > supportY + 0.14) {
       runnerRig?.setState('jump');
     } else if (isCrouching) {
       runnerRig?.setState('slide');
@@ -715,18 +784,18 @@ function animate(now) {
       runnerRig?.setState('run');
     }
 
-    runnerRig?.update(dt, timeSec, runSpeed / 28, shieldActive);
+    runnerRig?.update(dt, timeSec, runSpeed / 28, shieldActive, isCrouching);
 
-    // Camera placed behind & slightly above the runner, looking forward down the tracks
-    camera.position.x += (playerHolder.position.x * 0.65 - camera.position.x) * Math.min(1, dt * 10);
-    camera.position.y += (4.5 + playerHolder.position.y * 0.35 - camera.position.y) * Math.min(1, dt * 10);
-    camera.position.z += (9.0 - camera.position.z) * Math.min(1, dt * 10);
-    camera.lookAt(playerHolder.position.x * 0.45, 1.45 + playerHolder.position.y * 0.2, -18);
+    // Camera follows runner smoothly on both rails and train roofs
+    camera.position.x += (playerHolder.position.x * 0.68 - camera.position.x) * Math.min(1, dt * 11);
+    camera.position.y += (4.5 + playerHolder.position.y * 0.65 - camera.position.y) * Math.min(1, dt * 11);
+    camera.position.z += (9.0 - camera.position.z) * Math.min(1, dt * 11);
+    camera.lookAt(playerHolder.position.x * 0.48, 1.5 + playerHolder.position.y * 0.55, -18);
 
     waveTimer -= dt;
     if (waveTimer <= 0) {
       generateWave(sec, runSpeed);
-      waveTimer = Math.max(0.62, 1.38 - sec * 0.011);
+      waveTimer = Math.max(0.64, 1.36 - sec * 0.01);
     }
 
     const pBot = playerHolder.position.y;
@@ -734,24 +803,26 @@ function animate(now) {
     const pX = playerHolder.position.x;
     const pZ = playerHolder.position.z;
 
+    // Spin every coin continuously on its vertical Y axis
     for (let i = coins.length - 1; i >= 0; i--) {
       const c = coins[i];
       c.z += runSpeed * dt;
       c.mesh.position.z = c.z;
-      c.mesh.rotation.x += dt * 4.2;
+      c.mesh.position.y = c.y + Math.sin(timeSec * 4.5 + c.phase) * 0.08;
+      c.mesh.rotation.y += dt * 4.8;
 
       if (Math.abs(c.z - pZ) < 0.95 && Math.abs(c.x - pX) < 0.95 && pTop >= c.y - 0.65 && pBot <= c.y + 0.65) {
+        railwayAudio.playCoinPickup();
         if (shieldActive) {
           shieldActive = false;
           shieldBadgeEl.classList.add('hidden');
           scene.remove(c.mesh);
           coins.splice(i, 1);
-          playTone(620, 0.14, 'triangle', 0.1);
         } else {
-          endRun('⚠️ MODE NO-COIN : Tu as touché une pièce !');
+          endRun('⚠️ MODE NO-COIN : Tu as touché une pièce dorée !');
           break;
         }
-      } else if (c.z > 16) {
+      } else if (c.z > 18) {
         scene.remove(c.mesh);
         coins.splice(i, 1);
       }
@@ -763,28 +834,39 @@ function animate(now) {
       return;
     }
 
+    // Update trains & obstacles
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const obs = obstacles[i];
       obs.z += (runSpeed + obs.speedZ) * dt;
       obs.mesh.position.z = obs.z;
 
+      if (!obs.announcedPass && obs.kind === 'train' && Math.abs(obs.z - pZ) < 26) {
+        obs.announcedPass = true;
+        railwayAudio.playTrainPass(obs.mode === 'oncoming' ? 1.0 : 0.65);
+      }
+
       if (obs.wheels && obs.wheels.length > 0) {
         for (const w of obs.wheels) {
-          w.rotation.x += (runSpeed + obs.speedZ) * dt * 2.4;
+          w.rotation.x += (runSpeed + obs.speedZ) * dt * 2.5;
         }
+      }
+
+      // If running on a climbable train roof, side/front/rear collisions with that train's roof deck are allowed
+      if (obs.kind === 'train' && obs.climbable && onTrainNow && Math.abs(obs.mesh.position.x - pX) < obs.hitW) {
+        continue;
       }
 
       const dz = Math.abs(obs.z - pZ);
       const dx = Math.abs(obs.mesh.position.x - pX);
-      const dy = pTop >= obs.minY && pBot <= obs.maxY;
+      const dy = pTop >= obs.minY + 0.08 && pBot <= obs.maxY;
 
-      if (dz < obs.hitHalfZ + 0.55 && dx < obs.hitW && dy) {
+      if (dz < obs.hitHalfZ + 0.52 && dx < obs.hitW && dy) {
         if (shieldActive) {
           shieldActive = false;
           shieldBadgeEl.classList.add('hidden');
           scene.remove(obs.mesh);
           obstacles.splice(i, 1);
-          playTone(620, 0.14, 'triangle', 0.1);
+          railwayAudio.playBrake();
         } else if (obs.kind === 'train') {
           const msg =
             obs.mode === 'oncoming'
@@ -793,7 +875,7 @@ function animate(now) {
           endRun(msg);
           break;
         } else if (obs.reqCrouch) {
-          endRun('Obstacle suspendu touché (1 appui sur Bas / S pour glisser dessous) !');
+          endRun('Obstacle suspendu touché (1 appui sur Bas / S pour glisser) !');
           break;
         } else if (obs.reqJump) {
           endRun('Barrière ou bloc touché (Haut / Espace pour sauter) !');
@@ -802,7 +884,7 @@ function animate(now) {
           endRun('Poteau touché ! Change de voie pour esquiver.');
           break;
         }
-      } else if (obs.z - obs.hitHalfZ > 18) {
+      } else if (obs.z - obs.hitHalfZ > 22) {
         scene.remove(obs.mesh);
         obstacles.splice(i, 1);
       }
@@ -812,12 +894,12 @@ function animate(now) {
     hudTimerEl.textContent = formatChrono(elapsedMs);
     hudDistanceEl.textContent = `${Math.floor(distanceM)} m`;
   } else {
-    // Menu view: behind & slightly above the runner looking forward
+    // Active continuous movement in menus so character & world stay alive
     runnerRig?.setState('run');
-    runnerRig?.update(dt, timeSec, 0.55, false);
-    world.updateWorld(dt, 10, Boolean(save.settings.highQuality));
-    camera.position.lerp(new THREE.Vector3(0, 4.5, 9.0), Math.min(1, dt * 6));
-    camera.lookAt(0, 1.45, -18);
+    runnerRig?.update(dt, timeSec, 0.72, false, false);
+    world.updateWorld(dt, 14, Boolean(save.settings.highQuality));
+    camera.position.lerp(new THREE.Vector3(0, 4.6, 9.2), Math.min(1, dt * 6));
+    camera.lookAt(0, 1.5, -18);
   }
 
   renderer.render(scene, camera);

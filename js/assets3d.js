@@ -3,9 +3,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const gltfLoader = new GLTFLoader();
 
-/**
- * Attempts to load a GLB/GLTF model if present, returning null cleanly when absent.
- */
 export async function tryLoadGLB(url) {
   try {
     const res = await fetch(url, { method: 'HEAD' });
@@ -25,14 +22,12 @@ export async function tryLoadGLB(url) {
 
 function makeLimb(radiusTop, radiusBottom, length, material, radialSegs = 16) {
   const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, radialSegs);
-  const mesh = new THREE.Mesh(geo, material);
-  return mesh;
+  return new THREE.Mesh(geo, material);
 }
 
 /**
- * Builds an articulated humanoid runner with realistic proportions, jacket, trousers,
- * sneakers, head, visor/eyes/hair, and a Three.js AnimationMixer with dedicated clips
- * for 'run', 'jump', 'slide', and 'crash' (while also supporting external GLB rigs).
+ * Humanoid runner with fluid continuous run, jump impulse & landing, slide,
+ * train climb/landing, and crash animation via THREE.AnimationMixer.
  */
 export function createHumanoidRunner(charConfig, externalGltf = null) {
   if (externalGltf && externalGltf.scene) {
@@ -52,15 +47,16 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     return {
       root,
       mixer,
-      actions,
       setState(stateName) {
         if (actions[stateName]) {
           Object.values(actions).forEach((a) => (a.weight = 0));
           actions[stateName].weight = 1;
         }
       },
-      update(dt, timeSec, speedFactor) {
+      triggerImpulse() {},
+      update(dt, timeSec, speedFactor, hasShield, isCrouching) {
         mixer.update(dt * speedFactor);
+        model.scale.y = isCrouching ? 0.56 : 1.0;
       },
       applyTheme() {}
     };
@@ -72,26 +68,25 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
 
   const jacketMat = new THREE.MeshStandardMaterial({
     color: charConfig.color,
-    roughness: 0.42,
-    metalness: 0.12
+    roughness: 0.4,
+    metalness: 0.14
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: charConfig.accent,
-    roughness: 0.35,
-    metalness: 0.25
+    roughness: 0.32,
+    metalness: 0.28
   });
   const pantsMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.65,
-    metalness: 0.08
+    roughness: 0.62
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xf1c29b,
-    roughness: 0.55
+    roughness: 0.52
   });
   const hairMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    roughness: 0.6
+    color: 0x0f172a,
+    roughness: 0.58
   });
   const shoeMat = new THREE.MeshStandardMaterial({
     color: 0xf8fafc,
@@ -99,10 +94,9 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   });
   const soleMat = new THREE.MeshStandardMaterial({
     color: charConfig.accent,
-    roughness: 0.4
+    roughness: 0.38
   });
 
-  // Pelvis / Hips pivot at y = 0.96
   const hipsPivot = new THREE.Group();
   hipsPivot.position.set(0, 0.96, 0);
   rig.add(hipsPivot);
@@ -112,7 +106,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   pelvis.scale.set(1, 1, 0.78);
   hipsPivot.add(pelvis);
 
-  // Torso / Jacket
   const chestPivot = new THREE.Group();
   chestPivot.position.set(0, 0.08, 0);
   hipsPivot.add(chestPivot);
@@ -122,13 +115,11 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   torso.scale.set(1.12, 1, 0.74);
   chestPivot.add(torso);
 
-  // Jacket stripe & collar
   const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.248, 0.252, 0.11, 20, 1, true), trimMat);
   stripe.position.set(0, 0.36, 0);
   stripe.scale.set(1.12, 1, 0.75);
   chestPivot.add(stripe);
 
-  // Neck & Head with sculpted face features
   const neck = makeLimb(0.085, 0.095, 0.14, skinMat, 14);
   neck.position.set(0, 0.58, 0.01);
   chestPivot.add(neck);
@@ -142,15 +133,13 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   head.scale.set(0.92, 1.06, 1.02);
   headPivot.add(head);
 
-  // Hair cap
   const hair = new THREE.Mesh(new THREE.SphereGeometry(0.202, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
   hair.position.set(0, 0.21, 0.005);
   hair.rotation.x = -0.18;
   hair.scale.set(0.95, 1.05, 1.04);
   headPivot.add(hair);
 
-  // Eyes & Brow ridge
-  const eyeGeo = new THREE.SphereGeometry(0.024, 10, 10);
+  const eyeGeo = new THREE.SphereGeometry(0.025, 10, 10);
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
   const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
   leftEye.position.set(-0.062, 0.195, 0.185);
@@ -158,7 +147,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   rightEye.position.set(0.062, 0.195, 0.185);
   headPivot.add(leftEye, rightEye);
 
-  // Arms (Shoulder -> Elbow pivot -> Forearm + Hand)
   function buildArm(sideSign) {
     const shoulder = new THREE.Group();
     shoulder.position.set(sideSign * 0.29, 0.48, 0);
@@ -187,7 +175,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
 
-  // Legs (Hip -> Knee pivot -> Shin + Detailed Sneaker)
   function buildLeg(sideSign) {
     const hip = new THREE.Group();
     hip.position.set(sideSign * 0.125, -0.04, 0);
@@ -205,7 +192,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     shin.position.set(0, -0.2, 0);
     knee.add(shin);
 
-    // Sneaker (sole + upper + accent stripe)
     const shoeGroup = new THREE.Group();
     shoeGroup.position.set(0, -0.42, 0.05);
     knee.add(shoeGroup);
@@ -218,13 +204,12 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     upper.scale.set(1.05, 1, 0.72);
     shoeGroup.add(sole, upper);
 
-    return { hip, knee, shoeGroup };
+    return { hip, knee };
   }
 
   const leftLeg = buildLeg(-1);
   const rightLeg = buildLeg(1);
 
-  // Shadow shield aura when active
   const shieldMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1.18, 22, 22),
     new THREE.MeshStandardMaterial({
@@ -247,106 +232,61 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     }
   });
 
-  // --- THREE.JS ANIMATION MIXER & KEYFRAME CLIPS ---
   const mixer = new THREE.AnimationMixer(rig);
 
-  function buildRunClip() {
-    const times = [0, 0.15, 0.3, 0.45, 0.6];
-    const hipY = new THREE.NumberKeyframeTrack('.position[y]', times, [0.96, 1.03, 0.95, 1.03, 0.96]);
-    const chestPitch = new THREE.NumberKeyframeTrack(
-      `${chestPivot.name}.rotation[x]`,
-      times,
-      [0.16, 0.22, 0.16, 0.22, 0.16]
-    );
-    const lHipX = new THREE.NumberKeyframeTrack(
-      `${leftLeg.hip.name}.rotation[x]`,
-      times,
-      [-0.85, -0.1, 0.85, 0.2, -0.85]
-    );
-    const rHipX = new THREE.NumberKeyframeTrack(
-      `${rightLeg.hip.name}.rotation[x]`,
-      times,
-      [0.85, 0.2, -0.85, -0.1, 0.85]
-    );
-    const lKneeX = new THREE.NumberKeyframeTrack(
-      `${leftLeg.knee.name}.rotation[x]`,
-      times,
-      [-0.25, -1.15, -0.15, -0.55, -0.25]
-    );
-    const rKneeX = new THREE.NumberKeyframeTrack(
-      `${rightLeg.knee.name}.rotation[x]`,
-      times,
-      [-0.15, -0.55, -0.25, -1.15, -0.15]
-    );
-    const lShoulderX = new THREE.NumberKeyframeTrack(
-      `${leftArm.shoulder.name}.rotation[x]`,
-      times,
-      [0.75, 0.1, -0.7, -0.15, 0.75]
-    );
-    const rShoulderX = new THREE.NumberKeyframeTrack(
-      `${rightArm.shoulder.name}.rotation[x]`,
-      times,
-      [-0.7, -0.15, 0.75, 0.1, -0.7]
-    );
-    const lElbowX = new THREE.NumberKeyframeTrack(
-      `${leftArm.elbow.name}.rotation[x]`,
-      times,
-      [-0.85, -1.05, -0.55, -0.95, -0.85]
-    );
-    const rElbowX = new THREE.NumberKeyframeTrack(
-      `${rightArm.elbow.name}.rotation[x]`,
-      times,
-      [-0.55, -0.95, -0.85, -1.05, -0.55]
-    );
-
-    return new THREE.AnimationClip('run', 0.6, [
-      hipY,
-      chestPitch,
-      lHipX,
-      rHipX,
-      lKneeX,
-      rKneeX,
-      lShoulderX,
-      rShoulderX,
-      lElbowX,
-      rElbowX
+  function makeRunClip() {
+    const times = [0, 0.14, 0.28, 0.42, 0.56];
+    return new THREE.AnimationClip('run', 0.56, [
+      new THREE.NumberKeyframeTrack('.position[y]', times, [0.96, 1.04, 0.95, 1.04, 0.96]),
+      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [0.16, 0.23, 0.16, 0.23, 0.16]),
+      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-0.9, -0.1, 0.9, 0.2, -0.9]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [0.9, 0.2, -0.9, -0.1, 0.9]),
+      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.2, -1.2, -0.15, -0.55, -0.2]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-0.15, -0.55, -0.2, -1.2, -0.15]),
+      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [0.8, 0.1, -0.75, -0.15, 0.8]),
+      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [-0.75, -0.15, 0.8, 0.1, -0.75]),
+      new THREE.NumberKeyframeTrack(`${leftArm.elbow.name}.rotation[x]`, times, [-0.9, -1.1, -0.55, -0.95, -0.9]),
+      new THREE.NumberKeyframeTrack(`${rightArm.elbow.name}.rotation[x]`, times, [-0.55, -0.95, -0.9, -1.1, -0.55])
     ]);
   }
 
-  function buildJumpClip() {
-    const times = [0, 0.25, 0.5];
-    const lHipX = new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-0.55, -0.95, -0.45]);
-    const rHipX = new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [0.45, 0.25, 0.35]);
-    const lKneeX = new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.6, -1.1, -0.5]);
-    const rKneeX = new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-0.35, -0.75, -0.4]);
-    const lShX = new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [-0.4, -1.25, -0.5]);
-    const rShX = new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [-0.4, -1.25, -0.5]);
-    return new THREE.AnimationClip('jump', 0.5, [lHipX, rHipX, lKneeX, rKneeX, lShX, rShX]);
+  function makeJumpClip() {
+    const times = [0, 0.18, 0.42];
+    return new THREE.AnimationClip('jump', 0.42, [
+      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-0.55, -1.05, -0.45]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [0.45, 0.2, 0.35]),
+      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.65, -1.15, -0.5]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-0.35, -0.8, -0.4]),
+      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [-0.45, -1.3, -0.55]),
+      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [-0.45, -1.3, -0.55])
+    ]);
   }
 
-  function buildSlideClip() {
-    const times = [0, 0.25];
-    const hipY = new THREE.NumberKeyframeTrack('.position[y]', times, [0.42, 0.38]);
-    const chestPitch = new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [-0.58, -0.65]);
-    const lHipX = new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-1.35, -1.42]);
-    const rHipX = new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [-0.35, -0.45]);
-    const lKneeX = new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.15, -0.1]);
-    const rKneeX = new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-1.15, -1.25]);
-    return new THREE.AnimationClip('slide', 0.25, [hipY, chestPitch, lHipX, rHipX, lKneeX, rKneeX]);
+  function makeSlideClip() {
+    const times = [0, 0.16];
+    return new THREE.AnimationClip('slide', 0.16, [
+      new THREE.NumberKeyframeTrack('.position[y]', times, [0.42, 0.36]),
+      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [-0.62, -0.7]),
+      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-1.38, -1.46]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [-0.35, -0.45]),
+      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.15, -0.1]),
+      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-1.18, -1.28])
+    ]);
   }
 
-  function buildCrashClip() {
-    const times = [0, 0.25];
-    const chestPitch = new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [0.1, -0.95]);
-    const lShX = new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [0, -1.4]);
-    const rShX = new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [0, -1.4]);
-    return new THREE.AnimationClip('crash', 0.25, [chestPitch, lShX, rShX]);
+  function makeCrashClip() {
+    const times = [0, 0.22];
+    return new THREE.AnimationClip('crash', 0.22, [
+      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [0.1, -0.95]),
+      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [0, -1.4]),
+      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [0, -1.4])
+    ]);
   }
 
-  const runAction = mixer.clipAction(buildRunClip());
-  const jumpAction = mixer.clipAction(buildJumpClip());
-  const slideAction = mixer.clipAction(buildSlideClip());
-  const crashAction = mixer.clipAction(buildCrashClip());
+  const runAction = mixer.clipAction(makeRunClip());
+  const jumpAction = mixer.clipAction(makeJumpClip());
+  const slideAction = mixer.clipAction(makeSlideClip());
+  const crashAction = mixer.clipAction(makeCrashClip());
 
   jumpAction.setLoop(THREE.LoopOnce, 1);
   jumpAction.clampWhenFinished = true;
@@ -356,6 +296,7 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   crashAction.clampWhenFinished = true;
 
   let activeState = 'run';
+  let impulseTimer = 0;
   runAction.play();
 
   function setState(nextState) {
@@ -377,18 +318,32 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     }
   }
 
-  function update(dt, timeSec, speedFactor, hasShield) {
+  function triggerImpulse() {
+    impulseTimer = 0.16;
+  }
+
+  function update(dt, timeSec, speedFactor, hasShield, isCrouching) {
     shieldMesh.visible = Boolean(hasShield);
     if (hasShield) {
       shieldMesh.rotation.y += dt * 1.8;
     }
 
-    if (activeState === 'run') {
-      mixer.update(dt * Math.max(0.8, speedFactor));
-      // Subtle natural head & torso sway
-      headPivot.rotation.y = Math.sin(timeSec * 8) * 0.06;
+    if (impulseTimer > 0) {
+      impulseTimer = Math.max(0, impulseTimer - dt);
+      rig.position.y = Math.sin((impulseTimer / 0.16) * Math.PI) * 0.14;
     } else {
-      mixer.update(dt);
+      rig.position.y = 0;
+    }
+
+    // Subtle body roll/sway during movement without blocking instant controls
+    const targetRoll = isCrouching ? 0.08 : Math.sin(timeSec * 12) * 0.025;
+    rig.rotation.z += (targetRoll - rig.rotation.z) * Math.min(1, dt * 18);
+
+    if (activeState === 'run') {
+      mixer.update(dt * Math.max(0.95, speedFactor * 1.15));
+      headPivot.rotation.y = Math.sin(timeSec * 9) * 0.06;
+    } else {
+      mixer.update(dt * 1.35);
     }
   }
 
@@ -398,136 +353,150 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     soleMat.color.setHex(cfg.accent);
   }
 
-  return { root, mixer, setState, update, applyTheme };
+  return { root, mixer, setState, triggerImpulse, update, applyTheme };
 }
 
 /**
- * Builds detailed 3D trains: 'passenger' (windows, doors, AC units, bogies, wheels)
- * or 'freight' (industrial locomotive + ribbed cargo containers, bogies, wheels).
+ * Builds detailed multi-car trains ('passenger' or 'freight') with optional sloped entry ramp(s)
+ * so the player can climb onto the roof, run across it, jump between trains, or drop back to rails.
  */
-export function createDetailedTrain(kind = 'passenger', length = 24) {
+export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}) {
   const group = new THREE.Group();
   const isPassenger = kind === 'passenger';
-
-  const bodyColor = isPassenger ? 0xe2e8f0 : 0x334155;
-  const stripeColor = isPassenger ? 0x0284c7 : 0xea580c;
-  const roofColor = isPassenger ? 0x94a3b8 : 0x1e293b;
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    emissive: isPassenger ? 0x38bdf8 : 0xf59e0b,
-    emissiveIntensity: 0.22,
-    roughness: 0.15,
-    metalness: 0.85
-  });
+  const carLength = 15;
+  const totalLength = wagons * carLength;
+  const width = 2.68;
+  const bodyHeight = isPassenger ? 3.35 : 3.55;
+  const roofY = 0.8 + bodyHeight - 0.25; // Top surface height where player can run
 
   const hullMat = new THREE.MeshStandardMaterial({
-    color: bodyColor,
-    roughness: 0.35,
+    color: isPassenger ? 0xe2e8f0 : 0x334155,
+    roughness: 0.34,
     metalness: 0.45
   });
   const bandMat = new THREE.MeshStandardMaterial({
-    color: stripeColor,
-    roughness: 0.3,
-    metalness: 0.3
+    color: isPassenger ? 0x0284c7 : 0xea580c,
+    roughness: 0.28,
+    metalness: 0.32
   });
   const roofMat = new THREE.MeshStandardMaterial({
-    color: roofColor,
-    roughness: 0.5,
-    metalness: 0.5
+    color: isPassenger ? 0x94a3b8 : 0x1e293b,
+    roughness: 0.45,
+    metalness: 0.55
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
-    roughness: 0.6,
-    metalness: 0.7
+    roughness: 0.58,
+    metalness: 0.72
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: isPassenger ? 0x38bdf8 : 0xf59e0b,
+    emissiveIntensity: 0.25,
+    roughness: 0.15,
+    metalness: 0.85
+  });
+  const rampMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.32,
+    roughness: 0.35,
+    metalness: 0.65
   });
 
-  const width = 2.65;
-  const height = isPassenger ? 3.55 : 3.75;
-
-  // Chassis base
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(width, 0.35, length), darkMetalMat);
-  chassis.position.set(0, 0.62, 0);
-  group.add(chassis);
-
-  // Main body hull
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(width, height - 0.5, length - 0.3), hullMat);
-  hull.position.set(0, 0.8 + (height - 0.5) / 2, 0);
-  group.add(hull);
-
-  // Horizontal livery band
-  const band = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, 0.42, length - 0.25), bandMat);
-  band.position.set(0, 1.75, 0);
-  group.add(band);
-
-  // Roof + HVAC units / cargo ribs
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(width - 0.12, 0.22, length - 0.4), roofMat);
-  roof.position.set(0, 0.8 + height - 0.35, 0);
-  group.add(roof);
-
-  for (let z = -length / 2 + 4.5; z <= length / 2 - 4.5; z += 9) {
-    const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.32, 2.1), darkMetalMat);
-    hvac.position.set(0, 0.8 + height - 0.15, z);
-    group.add(hvac);
-  }
-
-  // Side windows & passenger doors
-  const winSpacing = 3.2;
-  for (let z = -length / 2 + 2.8; z <= length / 2 - 2.8; z += winSpacing) {
-    if (isPassenger && Math.abs(z % 9.6) < 1.2) {
-      // Passenger double doors
-      for (const side of [-1, 1]) {
-        const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.05, 1.35), darkMetalMat);
-        door.position.set(side * (width / 2 + 0.02), 1.85, z);
-        group.add(door);
-      }
-    } else {
-      for (const side of [-1, 1]) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 1.45), glassMat);
-        win.position.set(side * (width / 2 + 0.02), 2.55, z);
-        group.add(win);
-      }
-    }
-  }
-
-  // Front & rear windshields + headlights
-  for (const dir of [-1, 1]) {
-    const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(width - 0.45, 1.05, 0.08), glassMat);
-    frontGlass.position.set(0, 2.55, dir * (length / 2 - 0.12));
-    group.add(frontGlass);
-
-    const lampMat = new THREE.MeshStandardMaterial({
-      color: 0xfef08a,
-      emissive: 0xfacc15,
-      emissiveIntensity: 1.4
-    });
-    for (const lx of [-0.85, 0.85]) {
-      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), lampMat);
-      lamp.rotation.x = Math.PI / 2;
-      lamp.position.set(lx, 1.15, dir * (length / 2 - 0.1));
-      group.add(lamp);
-    }
-  }
-
-  // Bogies & rotating wheels
   const wheels = [];
   const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.24, 18);
   wheelGeo.rotateZ(Math.PI / 2);
 
-  const bogieOffsets = [-length / 2 + 3.2, length / 2 - 3.2];
-  bogieOffsets.forEach((bz) => {
-    const bogie = new THREE.Mesh(new THREE.BoxGeometry(width - 0.3, 0.32, 2.6), darkMetalMat);
-    bogie.position.set(0, 0.42, bz);
-    group.add(bogie);
+  for (let wIdx = 0; wIdx < wagons; wIdx++) {
+    const centerZ = -totalLength / 2 + carLength / 2 + wIdx * carLength;
 
-    [-0.85, 0.85].forEach((wz) => {
-      [-width / 2 + 0.15, width / 2 - 0.15].forEach((wx) => {
-        const wheel = new THREE.Mesh(wheelGeo, darkMetalMat);
-        wheel.position.set(wx, 0.42, bz + wz);
-        group.add(wheel);
-        wheels.push(wheel);
-      });
-    });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(width, 0.35, carLength - 0.35), darkMetalMat);
+    chassis.position.set(0, 0.62, centerZ);
+
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(width, bodyHeight - 0.5, carLength - 0.55), hullMat);
+    hull.position.set(0, 0.8 + (bodyHeight - 0.5) / 2, centerZ);
+
+    const band = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, 0.4, carLength - 0.5), bandMat);
+    band.position.set(0, 1.72, centerZ);
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 0.22, carLength - 0.6), roofMat);
+    roof.position.set(0, roofY, centerZ);
+
+    const hvac = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 2.0), darkMetalMat);
+    hvac.position.set(0, roofY + 0.22, centerZ);
+
+    group.add(chassis, hull, band, roof, hvac);
+
+    // Side windows & doors
+    for (const offsetZ of [-4.2, -1.4, 1.4, 4.2]) {
+      for (const side of [-1, 1]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 1.35), glassMat);
+        win.position.set(side * (width / 2 + 0.02), 2.48, centerZ + offsetZ);
+        group.add(win);
+      }
+    }
+
+    // Bogies & wheels per wagon
+    for (const bOff of [-4.5, 4.5]) {
+      const bogie = new THREE.Mesh(new THREE.BoxGeometry(width - 0.3, 0.3, 2.4), darkMetalMat);
+      bogie.position.set(0, 0.42, centerZ + bOff);
+      group.add(bogie);
+
+      for (const wOff of [-0.85, 0.85]) {
+        for (const wx of [-width / 2 + 0.15, width / 2 - 0.15]) {
+          const wheel = new THREE.Mesh(wheelGeo, darkMetalMat);
+          wheel.position.set(wx, 0.42, centerZ + bOff + wOff);
+          group.add(wheel);
+          wheels.push(wheel);
+        }
+      }
+    }
+  }
+
+  // Headlights on front & rear ends
+  const lampMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfacc15,
+    emissiveIntensity: 1.5
   });
+  for (const dir of [-1, 1]) {
+    for (const lx of [-0.85, 0.85]) {
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), lampMat);
+      lamp.rotation.x = Math.PI / 2;
+      lamp.position.set(lx, 1.15, dir * (totalLength / 2 - 0.15));
+      group.add(lamp);
+    }
+  }
+
+  // Sloped metal entry ramp(s) so the player can climb onto the roof naturally
+  const ramps = [];
+  const rampLength = 6.2;
+  const rampWidth = width - 0.16;
+
+  const addRampAtEnd = (endSign) => {
+    // endSign = +1 means ramp extends toward player (+Z, rear of train)
+    // endSign = -1 means ramp extends away (-Z, front of train)
+    const slopeAngle = Math.atan2(roofY, rampLength);
+    const diagLen = Math.hypot(roofY, rampLength);
+    const rampMesh = new THREE.Mesh(new THREE.BoxGeometry(rampWidth, 0.24, diagLen), rampMat);
+    rampMesh.position.set(0, roofY / 2, endSign * (totalLength / 2 + rampLength / 2));
+    rampMesh.rotation.x = endSign * slopeAngle;
+    group.add(rampMesh);
+
+    const zStart = endSign > 0 ? totalLength / 2 + rampLength : totalLength / 2;
+    const zEnd = endSign > 0 ? totalLength / 2 : -(totalLength / 2 + rampLength);
+    ramps.push({
+      zNear: Math.max(zStart, zEnd),
+      zFar: Math.min(zStart, zEnd),
+      endSign,
+      length: rampLength,
+      roofY
+    });
+  };
+
+  if (options.hasRearRamp) addRampAtEnd(1);
+  if (options.hasFrontRamp) addRampAtEnd(-1);
 
   group.traverse((obj) => {
     if (obj.isMesh) {
@@ -539,38 +508,39 @@ export function createDetailedTrain(kind = 'passenger', length = 24) {
   return {
     group,
     wheels,
+    ramps,
     width,
-    height: 0.8 + height - 0.2,
-    length
+    roofY,
+    height: roofY + 0.35,
+    length: totalLength
   };
 }
 
 /**
- * Builds a glowing spinning 3D coin (No-Coin hazard).
+ * Spinning metallic gold coin on its vertical Y axis with shine and glow.
  */
 export function createCoinMesh() {
   const group = new THREE.Group();
-  const outerMat = new THREE.MeshStandardMaterial({
-    color: 0xfacc15,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.75,
-    metalness: 0.75,
-    roughness: 0.2
-  });
-  const innerMat = new THREE.MeshStandardMaterial({
-    color: 0xfef08a,
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xffd700,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.5,
-    metalness: 0.8,
-    roughness: 0.25
+    emissiveIntensity: 0.72,
+    metalness: 0.88,
+    roughness: 0.16
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xfef08a,
+    emissive: 0xfbbf24,
+    emissiveIntensity: 0.55,
+    metalness: 0.92,
+    roughness: 0.12
   });
 
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 24), outerMat);
-  disc.rotation.z = Math.PI / 2;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.06, 10, 24), innerMat);
-  ring.rotation.y = Math.PI / 2;
+  const coinDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.16, 28), goldMat);
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.055, 12, 24), rimMat);
+  innerRing.rotation.x = Math.PI / 2;
 
-  group.add(disc, ring);
+  group.add(coinDisc, innerRing);
   group.castShadow = true;
   return group;
 }
