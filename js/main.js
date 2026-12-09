@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { tryLoadGLB, createHumanoidRunner, createDetailedTrain, createCoinMesh } from './assets3d.js';
+import { createRailwayWorld, RAIL_LANES } from './worldBuilder.js';
 
 const SAVE_KEY = 'trust_surfer_nocoin_save_v1';
 
@@ -19,23 +21,23 @@ const DEFAULT_SAVE = {
 };
 
 const CHARACTERS = [
-  { id: 'cyber', name: 'Cyber Runner', desc: 'Combinaison cyan rapide et équilibrée.', price: 0, color: 0x38bdf8, board: 0xf97316 },
-  { id: 'volt', name: 'Volt Sprinter', desc: 'Énergie néon jaune électrique.', price: 120, color: 0xfacc15, board: 0x22d3ee },
-  { id: 'phantom', name: 'Phantom Pulse', desc: 'Silhouette violette furtive.', price: 250, color: 0xc084fc, board: 0xf43f5e }
+  { id: 'cyber', name: 'Cyber Runner', desc: 'Veste cyan, baskets néon et foulée équilibrée.', price: 0, color: 0x38bdf8, accent: 0xf97316, glb: 'assets/models/cyber.glb' },
+  { id: 'volt', name: 'Volt Sprinter', desc: 'Veste dorée haute tension et accents turquoise.', price: 120, color: 0xfacc15, accent: 0x22d3ee, glb: 'assets/models/volt.glb' },
+  { id: 'phantom', name: 'Phantom Pulse', desc: 'Veste violette urbaine et reflets corail.', price: 250, color: 0xa855f7, accent: 0xf43f5e, glb: 'assets/models/phantom.glb' }
 ];
 
 const SHOP_ITEMS = [
   {
     id: 'shieldStart',
     title: '🛡️ Bouclier de départ',
-    desc: 'Absorbe 1 collision (pièce ou obstacle) par partie.',
+    desc: 'Absorbe 1 collision (pièce, obstacle ou train) par partie.',
     price: 80,
     oneTime: true
   },
   {
     id: 'scoreBoost',
     title: '⚡ Multiplicateur de Score',
-    desc: 'Augmente le gain de score et la prime de survie (+25% / niv., max 3).',
+    desc: 'Augmente le score et la prime de survie (+25% / niv., max 3).',
     price: 100,
     maxLevel: 3
   }
@@ -62,14 +64,14 @@ function persistSave() {
   refreshAllUI();
 }
 
-// --- AUDIO WEB ---
+// --- WEB AUDIO ---
 let audioCtx = null;
 function playTone(freq, duration, type = 'sine', gainVal = 0.08) {
   if (!save.settings.sound) return;
   try {
     if (!audioCtx) {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      audioCtx = new AudioContextClass();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
     }
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const osc = audioCtx.createOscillator();
@@ -83,7 +85,7 @@ function playTone(freq, duration, type = 'sine', gainVal = 0.08) {
     osc.start();
     osc.stop(audioCtx.currentTime + duration);
   } catch {
-    // Ignore audio errors when blocked by browser policy
+    // Ignore restricted audio context
   }
 }
 
@@ -95,7 +97,7 @@ function formatChrono(ms) {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(hundredths).padStart(2, '0')}`;
 }
 
-// --- DOM REFERENCES ---
+// --- DOM ---
 const canvas = document.getElementById('game-canvas');
 const hudEl = document.getElementById('hud');
 const hudScoreEl = document.getElementById('hud-score');
@@ -136,7 +138,7 @@ function refreshAllUI() {
 
   renderShop();
   renderCharacters();
-  applyCharacterVisuals();
+  rebuildPlayerRig();
   applyQualitySettings();
 }
 
@@ -168,7 +170,7 @@ function renderShop() {
           if (save.coins >= item.price) {
             save.coins -= item.price;
             save.upgrades[item.id] = true;
-            playTone(620, 0.14, 'triangle', 0.1);
+            playTone(640, 0.14, 'triangle', 0.1);
             persistSave();
           }
         });
@@ -186,7 +188,7 @@ function renderShop() {
           if (save.coins >= cost) {
             save.coins -= cost;
             save.upgrades[item.id] = lvl + 1;
-            playTone(660, 0.14, 'triangle', 0.1);
+            playTone(680, 0.14, 'triangle', 0.1);
             persistSave();
           }
         });
@@ -236,7 +238,7 @@ function renderCharacters() {
           save.coins -= char.price;
           save.ownedChars.push(char.id);
           save.selectedChar = char.id;
-          playTone(720, 0.16, 'triangle', 0.1);
+          playTone(740, 0.16, 'triangle', 0.1);
           persistSave();
         }
       });
@@ -247,94 +249,64 @@ function renderCharacters() {
   });
 }
 
-// --- THREE.JS SCENE ---
+// --- THREE.JS SETUP ---
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x060b19);
-scene.fog = new THREE.FogExp2(0x060b19, 0.015);
+scene.background = new THREE.Color(0x050914);
+scene.fog = new THREE.FogExp2(0x050914, 0.013);
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 240);
-camera.position.set(0, 6.2, 11);
-camera.lookAt(0, 1.5, -9);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 260);
+camera.position.set(0, 5.2, 9.8);
+camera.lookAt(0, 1.7, -11);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
 
-const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.05);
+const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 1.15);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.4);
-dirLight.position.set(7, 16, 10);
+const dirLight = new THREE.DirectionalLight(0xf8fafc, 1.6);
+dirLight.position.set(9, 18, 12);
+dirLight.shadow.mapSize.set(1024, 1024);
+dirLight.shadow.camera.near = 1;
+dirLight.shadow.camera.far = 90;
+const dCam = 18;
+dirLight.shadow.camera.left = -dCam;
+dirLight.shadow.camera.right = dCam;
+dirLight.shadow.camera.top = dCam;
+dirLight.shadow.camera.bottom = -dCam;
 scene.add(dirLight);
 
-// Track & Subway-style lane dividers
-const trackMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.15 });
-const track = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.5, 180), trackMat);
-track.position.set(0, -0.25, -70);
-track.receiveShadow = true;
-scene.add(track);
+const world = createRailwayWorld(scene);
 
-const LANES = [-3.4, 0, 3.4];
-const stripeGeo = new THREE.BoxGeometry(0.16, 0.08, 4.5);
-const stripeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.55 });
-const stripes = [];
+// Player holder & humanoid rig
+const playerHolder = new THREE.Group();
+playerHolder.position.set(RAIL_LANES[1], 0, 3.5);
+scene.add(playerHolder);
 
-for (const x of [-5.1, -1.7, 1.7, 5.1]) {
-  for (let z = 12; z >= -130; z -= 9) {
-    const s = new THREE.Mesh(stripeGeo, stripeMat);
-    s.position.set(x, 0.04, z);
-    scene.add(s);
-    stripes.push(s);
+let currentCharId = null;
+let runnerRig = null;
+const glbCache = new Map();
+
+async function rebuildPlayerRig() {
+  const charCfg = CHARACTERS.find((c) => c.id === save.selectedChar) || CHARACTERS[0];
+  if (currentCharId === charCfg.id && runnerRig) return;
+  currentCharId = charCfg.id;
+
+  if (runnerRig) {
+    playerHolder.remove(runnerRig.root);
   }
-}
 
-// Side city pillars for motion feel
-const pillarGeo = new THREE.BoxGeometry(0.9, 10, 0.9);
-const pillarMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
-const pillars = [];
-for (const side of [-7.2, 7.2]) {
-  for (let z = 10; z >= -130; z -= 18) {
-    const p = new THREE.Mesh(pillarGeo, pillarMat);
-    p.position.set(side, 4.5, z);
-    scene.add(p);
-    pillars.push(p);
+  let extGltf = glbCache.get(charCfg.glb);
+  if (extGltf === undefined) {
+    extGltf = await tryLoadGLB(charCfg.glb);
+    glbCache.set(charCfg.glb, extGltf);
   }
-}
 
-// Player
-const playerGroup = new THREE.Group();
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 });
-const boardMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x9a3412, emissiveIntensity: 0.45 });
-const headMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 });
-
-const boardMesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.24, 2.4), boardMat);
-boardMesh.position.y = 0.14;
-boardMesh.castShadow = true;
-
-const torsoMesh = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.35, 0.88), bodyMat);
-torsoMesh.position.y = 0.95;
-torsoMesh.castShadow = true;
-
-const headMesh = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.82, 0.82), headMat);
-headMesh.position.y = 2.04;
-headMesh.castShadow = true;
-
-const shieldAura = new THREE.Mesh(
-  new THREE.SphereGeometry(1.65, 20, 20),
-  new THREE.MeshBasicMaterial({ color: 0x34d399, wireframe: true, transparent: true, opacity: 0.45 })
-);
-shieldAura.position.y = 1.15;
-shieldAura.visible = false;
-
-playerGroup.add(boardMesh, torsoMesh, headMesh, shieldAura);
-playerGroup.position.set(LANES[1], 0, 3);
-scene.add(playerGroup);
-
-function applyCharacterVisuals() {
-  const char = CHARACTERS.find((c) => c.id === save.selectedChar) || CHARACTERS[0];
-  bodyMat.color.setHex(char.color);
-  boardMat.color.setHex(char.board);
-  boardMat.emissive.setHex(char.board);
+  runnerRig = createHumanoidRunner(charCfg, extGltf);
+  playerHolder.add(runnerRig.root);
 }
 
 function applyQualitySettings() {
@@ -342,111 +314,228 @@ function applyQualitySettings() {
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   dirLight.castShadow = high;
-  dirLight.intensity = high ? 1.45 : 1.05;
-  scene.fog.density = high ? 0.015 : 0.009;
+  dirLight.intensity = high ? 1.6 : 1.15;
+  scene.fog.density = high ? 0.013 : 0.008;
 }
 
-// --- GAMEPLAY STATE ---
+// --- OBSTACLES & TRAINS ---
+const obstacles = []; // { kind, mesh, wheels?, lane, z, speedZ, width, height, depth, minY, maxY, reqCrouch?, reqJump? }
+const coins = [];     // { mesh, x, y, z }
+
+const railBarrierMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4, metalness: 0.3 });
+const stripeYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+const crateMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.75 });
+const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+const postMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4, metalness: 0.5 });
+const overheadMat = new THREE.MeshStandardMaterial({
+  color: 0xa855f7,
+  emissive: 0x581c87,
+  emissiveIntensity: 0.45,
+  roughness: 0.35
+});
+
+function createObstacleMesh(type) {
+  const g = new THREE.Group();
+
+  if (type === 'rail_barrier' || type === 'work_barrier') {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.95, 0.35), railBarrierMat);
+    bar.position.set(0, 0.65, 0);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.24, 0.38), stripeYellowMat);
+    band.position.set(0, 0.65, 0);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 0.35), concreteMat);
+    legL.position.set(-1.05, 0.55, 0);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 0.35), concreteMat);
+    legR.position.set(1.05, 0.55, 0);
+    g.add(bar, band, legL, legR);
+    return { mesh: g, hitW: 1.25, minY: 0, maxY: 1.15, reqJump: true, reqCrouch: false };
+  }
+
+  if (type === 'crate') {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.15, 1.75), crateMat);
+    box.position.set(0, 0.575, 0);
+    g.add(box);
+    return { mesh: g, hitW: 1.05, minY: 0, maxY: 1.15, reqJump: true, reqCrouch: false };
+  }
+
+  if (type === 'concrete') {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.05, 1.1), concreteMat);
+    block.position.set(0, 0.525, 0);
+    g.add(block);
+    return { mesh: g, hitW: 1.25, minY: 0, maxY: 1.05, reqJump: true, reqCrouch: false };
+  }
+
+  if (type === 'post') {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.2, 14), postMat);
+    post.position.set(0, 1.1, 0);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.14), stripeYellowMat);
+    sign.position.set(0, 1.85, 0);
+    g.add(post, sign);
+    return { mesh: g, hitW: 0.75, minY: 0, maxY: 2.2, reqJump: false, reqCrouch: false };
+  }
+
+  // Suspended / overhead obstacle: pass underneath cleanly with 1-press crouch/slide
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.35, 1.25), overheadMat);
+  beam.position.set(0, 2.42, 0);
+  const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.25), postMat);
+  strutL.position.set(-1.25, 3.1, 0);
+  const strutR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.25), postMat);
+  strutR.position.set(1.25, 3.1, 0);
+  g.add(beam, strutL, strutR);
+  return { mesh: g, hitW: 1.3, minY: 1.75, maxY: 3.15, reqJump: false, reqCrouch: true };
+}
+
+function spawnCoinLine(laneIdx, startZ, count, spacing = 4.2, arcLift = 0) {
+  for (let i = 0; i < count; i++) {
+    const coin = createCoinMesh();
+    const t = count > 1 ? i / (count - 1) : 0.5;
+    const arcY = arcLift > 0 ? Math.sin(t * Math.PI) * arcLift : 0;
+    const x = RAIL_LANES[laneIdx];
+    const y = 1.05 + arcY;
+    const z = startZ - i * spacing;
+    coin.position.set(x, y, z);
+    coin.castShadow = Boolean(save.settings.highQuality);
+    scene.add(coin);
+    coins.push({ mesh: coin, x, y, z });
+  }
+}
+
+function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28) {
+  const isPassenger = Math.random() < 0.62;
+  const length = isPassenger ? 24 : 28;
+  const train = createDetailedTrain(isPassenger ? 'passenger' : 'freight', length);
+  train.group.position.set(RAIL_LANES[laneIdx], 0, zPos);
+  scene.add(train.group);
+
+  let speedZ = 0;
+  if (mode === 'oncoming') {
+    // Approaches the player faster than the world scroll
+    speedZ = runSpeed * 0.55 + 10;
+  } else if (mode === 'adjacent_cruise') {
+    // Moves along the track at a different speed than ground scroll
+    speedZ = runSpeed * 0.25;
+  }
+
+  obstacles.push({
+    kind: 'train',
+    mode,
+    mesh: train.group,
+    wheels: train.wheels,
+    lane: laneIdx,
+    z: zPos,
+    speedZ,
+    hitW: 1.32,
+    hitHalfZ: length / 2,
+    minY: 0,
+    maxY: train.height
+  });
+}
+
+function spawnObstacle(type, laneIdx, zPos) {
+  const spec = createObstacleMesh(type);
+  spec.mesh.position.set(RAIL_LANES[laneIdx], 0, zPos);
+  spec.mesh.traverse((obj) => {
+    if (obj.isMesh) obj.castShadow = Boolean(save.settings.highQuality);
+  });
+  scene.add(spec.mesh);
+
+  obstacles.push({
+    kind: type,
+    mesh: spec.mesh,
+    wheels: [],
+    lane: laneIdx,
+    z: zPos,
+    speedZ: 0,
+    hitW: spec.hitW,
+    hitHalfZ: 0.65,
+    minY: spec.minY,
+    maxY: spec.maxY,
+    reqJump: spec.reqJump,
+    reqCrouch: spec.reqCrouch
+  });
+}
+
+/**
+ * Procedural generator that always leaves at least one viable lane/action
+ * and gives clear sightlines ahead.
+ */
+function generateWave(sec, runSpeed) {
+  const baseZ = -105;
+  const difficulty = Math.min(1, sec / 90);
+  const safeLane = Math.floor(Math.random() * 3);
+  const otherLanes = [0, 1, 2].filter((l) => l !== safeLane);
+
+  const roll = Math.random();
+
+  if (roll < 0.34) {
+    // Train on 1 or 2 lanes, leaving safeLane open
+    const trainLane = otherLanes[0];
+    const trainMode =
+      sec > 12 && Math.random() < 0.35 + difficulty * 0.25
+        ? 'oncoming'
+        : Math.random() < 0.5
+        ? 'adjacent_cruise'
+        : 'stationary';
+    spawnTrain(trainLane, baseZ, trainMode, runSpeed);
+
+    // Optional second train on the other non-safe lane at higher difficulty
+    if (difficulty > 0.25 && Math.random() < 0.45 + difficulty * 0.3) {
+      spawnTrain(otherLanes[1], baseZ - 14, 'stationary', runSpeed);
+    }
+
+    // Coins in a curve/line on safeLane
+    spawnCoinLine(safeLane, baseZ + 6, 4, 3.8, 0);
+  } else if (roll < 0.64) {
+    // Jumpable barriers with coins arcing over the jump
+    const jumpTypes = ['rail_barrier', 'work_barrier', 'crate', 'concrete'];
+    const t1 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
+    spawnObstacle(t1, safeLane, baseZ);
+    spawnCoinLine(safeLane, baseZ + 3, 3, 3.2, 1.55);
+
+    if (Math.random() < 0.65) {
+      const t2 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
+      spawnObstacle(t2, otherLanes[0], baseZ - 6);
+    }
+  } else if (roll < 0.86) {
+    // Suspended obstacle requiring 1-press crouch/slide + posts on side lanes
+    spawnObstacle('overhead', safeLane, baseZ);
+    spawnCoinLine(safeLane, baseZ + 4, 3, 3.5, 0);
+    spawnObstacle('post', otherLanes[0], baseZ - 4);
+  } else {
+    // Mixed sequence: low barrier followed by overhead obstacle on different lanes
+    spawnObstacle('rail_barrier', safeLane, baseZ);
+    spawnCoinLine(safeLane, baseZ + 2, 3, 3.0, 1.45);
+    spawnObstacle('overhead', otherLanes[0], baseZ - 16);
+    spawnCoinLine(otherLanes[0], baseZ - 12, 3, 3.2, 0);
+  }
+}
+
+function clearEntities() {
+  obstacles.forEach((o) => scene.remove(o.mesh));
+  obstacles.length = 0;
+  coins.forEach((c) => scene.remove(c.mesh));
+  coins.length = 0;
+}
+
+// --- GAME PHASE & INPUTS ---
 let phase = 'menu'; // 'menu' | 'playing' | 'gameover'
 let laneIdx = 1;
 let vy = 0;
-let crouchTimer = 0; // Single-press crouch timer (stays crouched smoothly)
+let crouchTimer = 0; // Single-press crouch duration
 let elapsedMs = 0;
 let distanceM = 0;
 let score = 0;
 let shieldActive = false;
-let patternCooldown = 0.5;
-const worldItems = [];
-
-// Geometries & Materials for obstacles & No-Coin coins
-const coinGeo = new THREE.CylinderGeometry(0.92, 0.92, 0.28, 24);
-coinGeo.rotateZ(Math.PI / 2);
-const coinMat = new THREE.MeshStandardMaterial({
-  color: 0xfacc15,
-  emissive: 0xca8a04,
-  emissiveIntensity: 0.65,
-  metalness: 0.6,
-  roughness: 0.2
-});
-
-const lowBarrierGeo = new THREE.BoxGeometry(2.45, 1.12, 0.95);
-const lowBarrierMat = new THREE.MeshStandardMaterial({
-  color: 0xef4444,
-  emissive: 0x7f1d1d,
-  emissiveIntensity: 0.4
-});
-
-// Overhead barrier / gantry: player passes cleanly underneath by pressing crouch ONCE
-const highBarrierGeo = new THREE.BoxGeometry(2.55, 1.35, 1.1);
-const highBarrierMat = new THREE.MeshStandardMaterial({
-  color: 0xa855f7,
-  emissive: 0x581c87,
-  emissiveIntensity: 0.45
-});
-
-function addEntity(mesh, type, hitW, minY, maxY) {
-  mesh.castShadow = Boolean(save.settings.highQuality);
-  scene.add(mesh);
-  worldItems.push({ mesh, type, hitW, minY, maxY });
-}
-
-function spawnSubwayPattern() {
-  const roll = Math.random();
-  const baseZ = -82;
-
-  if (roll < 0.34) {
-    // Low barrier on one lane (jump over) + No-Coin coin on another lane to tempt/punish
-    const barrierLane = Math.floor(Math.random() * 3);
-    const low = new THREE.Mesh(lowBarrierGeo, lowBarrierMat);
-    low.position.set(LANES[barrierLane], 0.56, baseZ);
-    addEntity(low, 'low', 1.25, 0, 1.18);
-
-    const otherLanes = [0, 1, 2].filter((l) => l !== barrierLane);
-    const coinLane = otherLanes[Math.floor(Math.random() * otherLanes.length)];
-    const coin = new THREE.Mesh(coinGeo, coinMat);
-    coin.position.set(LANES[coinLane], 1.05, baseZ - 4);
-    addEntity(coin, 'coin', 1.05, 0.1, 2.2);
-  } else if (roll < 0.66) {
-    // Overhead bar (single-press crouch to slide underneath)
-    const lane = LANES[Math.floor(Math.random() * 3)];
-    const high = new THREE.Mesh(highBarrierGeo, highBarrierMat);
-    high.position.set(lane, 2.38, baseZ);
-    addEntity(high, 'high', 1.3, 1.72, 3.15);
-  } else if (roll < 0.88) {
-    // Line of 2 No-Coin coins down a lane
-    const lane = LANES[Math.floor(Math.random() * 3)];
-    for (let k = 0; k < 2; k++) {
-      const coin = new THREE.Mesh(coinGeo, coinMat);
-      coin.position.set(lane, 1.05, baseZ - k * 5.5);
-      addEntity(coin, 'coin', 1.05, 0.1, 2.2);
-    }
-  } else {
-    // Double lane low barriers leaving one safe lane
-    const safeLane = Math.floor(Math.random() * 3);
-    [0, 1, 2].forEach((l) => {
-      if (l !== safeLane) {
-        const low = new THREE.Mesh(lowBarrierGeo, lowBarrierMat);
-        low.position.set(LANES[l], 0.56, baseZ);
-        addEntity(low, 'low', 1.25, 0, 1.18);
-      }
-    });
-  }
-}
-
-function clearWorldItems() {
-  worldItems.forEach((item) => scene.remove(item.mesh));
-  worldItems.length = 0;
-}
+let waveTimer = 0.4;
 
 function startRun() {
-  clearWorldItems();
+  clearEntities();
   laneIdx = 1;
   vy = 0;
   crouchTimer = 0;
   elapsedMs = 0;
   distanceM = 0;
   score = 0;
-  patternCooldown = 0.45;
+  waveTimer = 0.4;
 
   shieldActive = Boolean(save.upgrades.shieldStart);
   if (shieldActive) {
@@ -454,10 +543,10 @@ function startRun() {
     persistSave();
   }
   shieldBadgeEl.classList.toggle('hidden', !shieldActive);
-  shieldAura.visible = shieldActive;
 
-  playerGroup.position.set(LANES[laneIdx], 0, 3);
-  playerGroup.scale.set(1, 1, 1);
+  playerHolder.position.set(RAIL_LANES[laneIdx], 0, 3.5);
+  playerHolder.rotation.set(0, 0, 0);
+  runnerRig?.setState('run');
 
   phase = 'playing';
   showScreen(null);
@@ -466,32 +555,34 @@ function startRun() {
 
 function triggerJump() {
   if (phase !== 'playing') return;
-  if (playerGroup.position.y <= 0.05) {
-    vy = 12.6;
+  if (playerHolder.position.y <= 0.05) {
+    vy = 13.2;
     crouchTimer = 0;
-    playTone(520, 0.11, 'sine', 0.08);
+    runnerRig?.setState('jump');
+    playTone(540, 0.12, 'sine', 0.08);
   }
 }
 
-// Single-press crouch: one tap lowers the player immediately and pulls airborne player down fast
+// Single-press crouch: one tap immediately crouches or pulls airborne player down into a slide
 function triggerSinglePressCrouch() {
   if (phase !== 'playing') return;
-  crouchTimer = 0.72;
-  if (playerGroup.position.y > 0.05) {
-    vy = Math.min(vy, -20);
+  crouchTimer = 0.75;
+  if (playerHolder.position.y > 0.05) {
+    vy = Math.min(vy, -22);
   }
-  playTone(260, 0.1, 'triangle', 0.08);
+  runnerRig?.setState('slide');
+  playTone(250, 0.11, 'triangle', 0.08);
 }
 
 function endRun(reason) {
   phase = 'gameover';
-  playerGroup.scale.set(1, 1, 1);
-  shieldAura.visible = false;
-  playTone(170, 0.28, 'sawtooth', 0.1);
+  crouchTimer = 0;
+  runnerRig?.setState('crash');
+  playTone(155, 0.32, 'sawtooth', 0.11);
 
   const finalScore = Math.floor(score);
   const boostMult = 1 + Number(save.upgrades.scoreBoost || 0) * 0.25;
-  const reward = Math.max(5, Math.floor((finalScore / 25 + elapsedMs / 1000) * boostMult));
+  const reward = Math.max(5, Math.floor((finalScore / 22 + elapsedMs / 1000) * boostMult));
 
   save.coins += reward;
   if (finalScore > save.bestScore) save.bestScore = finalScore;
@@ -508,7 +599,6 @@ function endRun(reason) {
   showScreen('menu-gameover');
 }
 
-// --- CONTROLS ---
 window.addEventListener('keydown', (e) => {
   if (phase !== 'playing') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
@@ -518,12 +608,12 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' || e.key === 'q' || e.key === 'Q') {
     if (laneIdx > 0) {
       laneIdx -= 1;
-      playTone(390, 0.06, 'sine', 0.06);
+      playTone(400, 0.06, 'sine', 0.06);
     }
   } else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') {
     if (laneIdx < 2) {
       laneIdx += 1;
-      playTone(430, 0.06, 'sine', 0.06);
+      playTone(440, 0.06, 'sine', 0.06);
     }
   } else if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'w' || e.key === 'W' || e.key === 'z' || e.key === 'Z') {
     triggerJump();
@@ -532,7 +622,6 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// Touch swipe support
 let touchStartX = 0;
 let touchStartY = 0;
 window.addEventListener('touchstart', (e) => {
@@ -546,15 +635,16 @@ window.addEventListener('touchend', (e) => {
   if (phase !== 'playing' || e.changedTouches.length === 0) return;
   const dx = e.changedTouches[0].clientX - touchStartX;
   const dy = e.changedTouches[0].clientY - touchStartY;
-  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 28) {
+  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 26) {
     laneIdx = dx < 0 ? Math.max(0, laneIdx - 1) : Math.min(2, laneIdx + 1);
-  } else if (Math.abs(dy) > 28) {
+    playTone(420, 0.06, 'sine', 0.06);
+  } else if (Math.abs(dy) > 26) {
     if (dy < 0) triggerJump();
     else triggerSinglePressCrouch();
   }
 }, { passive: true });
 
-// --- MENU BUTTONS ---
+// --- UI EVENTS ---
 document.getElementById('btn-play').addEventListener('click', startRun);
 document.getElementById('btn-replay').addEventListener('click', startRun);
 document.getElementById('btn-shop').addEventListener('click', () => showScreen('menu-shop'));
@@ -562,7 +652,8 @@ document.getElementById('btn-characters').addEventListener('click', () => showSc
 document.getElementById('btn-settings').addEventListener('click', () => showScreen('menu-settings'));
 document.getElementById('btn-go-menu').addEventListener('click', () => {
   phase = 'menu';
-  clearWorldItems();
+  clearEntities();
+  runnerRig?.setState('run');
   showScreen('menu-main');
 });
 
@@ -585,6 +676,7 @@ document.getElementById('set-quality').addEventListener('change', (e) => {
 
 document.getElementById('btn-reset-save').addEventListener('click', () => {
   save = structuredClone(DEFAULT_SAVE);
+  currentCharId = null;
   persistSave();
 });
 
@@ -599,86 +691,140 @@ let lastTime = performance.now();
 function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+  const timeSec = now / 1000;
 
   if (phase === 'playing') {
     elapsedMs += dt * 1000;
     const sec = elapsedMs / 1000;
-    const speed = 26 + sec * 0.45;
+    const runSpeed = Math.min(52, 28 + sec * 0.42);
     const boostMult = 1 + Number(save.upgrades.scoreBoost || 0) * 0.25;
 
-    distanceM += speed * dt;
-    score += speed * dt * 2.2 * boostMult;
+    distanceM += runSpeed * dt;
+    score += runSpeed * dt * 2.5 * boostMult;
 
-    // Move road stripes & side pillars
-    for (const s of stripes) {
-      s.position.z += speed * dt;
-      if (s.position.z > 16) s.position.z -= 144;
+    world.updateWorld(dt, runSpeed, Boolean(save.settings.highQuality));
+
+    // Smooth lane transition & subtle lean
+    const targetX = RAIL_LANES[laneIdx];
+    const prevX = playerHolder.position.x;
+    playerHolder.position.x += (targetX - playerHolder.position.x) * Math.min(1, dt * 19);
+    playerHolder.rotation.z = THREE.MathUtils.clamp((prevX - playerHolder.position.x) * 0.14, -0.22, 0.22);
+
+    // Single-press crouch & arc jump
+    if (crouchTimer > 0) {
+      crouchTimer = Math.max(0, crouchTimer - dt);
     }
-    for (const p of pillars) {
-      p.position.z += speed * dt;
-      if (p.position.z > 16) p.position.z -= 144;
-    }
+    const isCrouching = crouchTimer > 0;
 
-    // Horizontal lane interpolation
-    playerGroup.position.x += (LANES[laneIdx] - playerGroup.position.x) * Math.min(1, dt * 18);
-
-    // Single-press crouch handling
-    if (crouchTimer > 0) crouchTimer = Math.max(0, crouchTimer - dt);
-    const crouched = crouchTimer > 0;
-    const targetScaleY = crouched ? 0.44 : 1;
-    playerGroup.scale.y += (targetScaleY - playerGroup.scale.y) * Math.min(1, dt * 24);
-
-    // Jump & gravity
-    vy += -29 * dt;
-    playerGroup.position.y += vy * dt;
-    if (playerGroup.position.y <= 0) {
-      playerGroup.position.y = 0;
+    vy += -31 * dt;
+    playerHolder.position.y += vy * dt;
+    if (playerHolder.position.y <= 0) {
+      playerHolder.position.y = 0;
       vy = 0;
     }
 
-    // Spawn Subway-style patterns
-    patternCooldown -= dt;
-    if (patternCooldown <= 0) {
-      spawnSubwayPattern();
-      patternCooldown = Math.max(0.52, 1.25 - sec * 0.014);
+    if (playerHolder.position.y > 0.08) {
+      runnerRig?.setState('jump');
+    } else if (isCrouching) {
+      runnerRig?.setState('slide');
+    } else {
+      runnerRig?.setState('run');
     }
 
-    // Player hitbox Y range
-    const playerBottom = playerGroup.position.y;
-    const playerTop = playerGroup.position.y + (crouched ? 0.92 : 2.35);
+    runnerRig?.update(dt, timeSec, runSpeed / 28, shieldActive);
 
-    for (let i = worldItems.length - 1; i >= 0; i--) {
-      const item = worldItems[i];
-      item.mesh.position.z += speed * dt;
-      if (item.type === 'coin') {
-        item.mesh.rotation.x += dt * 3.8;
-      }
+    // Follow camera smoothly
+    camera.position.x += (playerHolder.position.x * 0.72 - camera.position.x) * Math.min(1, dt * 10);
+    camera.position.y = 5.0 + playerHolder.position.y * 0.35;
+    camera.lookAt(playerHolder.position.x * 0.55, 1.65 + playerHolder.position.y * 0.2, -12);
 
-      const dz = Math.abs(item.mesh.position.z - playerGroup.position.z);
-      const dx = Math.abs(item.mesh.position.x - playerGroup.position.x);
-      const dyOverlap = playerTop >= item.minY && playerBottom <= item.maxY;
+    // Procedural generation
+    waveTimer -= dt;
+    if (waveTimer <= 0) {
+      generateWave(sec, runSpeed);
+      const minInterval = Math.max(0.62, 1.38 - sec * 0.011);
+      waveTimer = minInterval;
+    }
 
-      if (dz < 1.05 && dx < item.hitW && dyOverlap) {
+    // Player vertical hitbox
+    const pBot = playerHolder.position.y;
+    const pTop = playerHolder.position.y + (isCrouching ? 0.92 : 1.88);
+    const pX = playerHolder.position.x;
+    const pZ = playerHolder.position.z;
+
+    // Update & check coins (No-Coin rule)
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const c = coins[i];
+      c.z += runSpeed * dt;
+      c.mesh.position.z = c.z;
+      c.mesh.rotation.x += dt * 4.2;
+
+      if (Math.abs(c.z - pZ) < 0.95 && Math.abs(c.x - pX) < 0.95 && pTop >= c.y - 0.65 && pBot <= c.y + 0.65) {
         if (shieldActive) {
           shieldActive = false;
           shieldBadgeEl.classList.add('hidden');
-          shieldAura.visible = false;
-          scene.remove(item.mesh);
-          worldItems.splice(i, 1);
-          playTone(600, 0.14, 'triangle', 0.1);
-        } else if (item.type === 'coin') {
-          endRun('⚠️ NO-COIN : Tu as touché une pièce interdite !');
-          break;
-        } else if (item.type === 'high') {
-          endRun('Collision avec un obstacle haut (1 appui sur Bas/S pour baisser) !');
-          break;
+          scene.remove(c.mesh);
+          coins.splice(i, 1);
+          playTone(620, 0.14, 'triangle', 0.1);
         } else {
-          endRun('Collision avec une barrière basse (Haut / Espace pour sauter) !');
+          endRun('⚠️ MODE NO-COIN : Tu as touché une pièce !');
           break;
         }
-      } else if (item.mesh.position.z > 16) {
-        scene.remove(item.mesh);
-        worldItems.splice(i, 1);
+      } else if (c.z > 16) {
+        scene.remove(c.mesh);
+        coins.splice(i, 1);
+      }
+    }
+
+    if (phase !== 'playing') {
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+      return;
+    }
+
+    // Update & check trains & obstacles
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const obs = obstacles[i];
+      obs.z += (runSpeed + obs.speedZ) * dt;
+      obs.mesh.position.z = obs.z;
+
+      if (obs.wheels && obs.wheels.length > 0) {
+        for (const w of obs.wheels) {
+          w.rotation.x += (runSpeed + obs.speedZ) * dt * 2.4;
+        }
+      }
+
+      const dz = Math.abs(obs.z - pZ);
+      const dx = Math.abs(obs.mesh.position.x - pX);
+      const dy = pTop >= obs.minY && pBot <= obs.maxY;
+
+      if (dz < obs.hitHalfZ + 0.55 && dx < obs.hitW && dy) {
+        if (shieldActive) {
+          shieldActive = false;
+          shieldBadgeEl.classList.add('hidden');
+          scene.remove(obs.mesh);
+          obstacles.splice(i, 1);
+          playTone(620, 0.14, 'triangle', 0.1);
+        } else if (obs.kind === 'train') {
+          const msg =
+            obs.mode === 'oncoming'
+              ? 'Collision frontale avec un train arrivant de face !'
+              : 'Collision avec un train sur la voie !';
+          endRun(msg);
+          break;
+        } else if (obs.reqCrouch) {
+          endRun('Obstacle suspendu touché (1 appui sur Bas / S pour glisser dessous) !');
+          break;
+        } else if (obs.reqJump) {
+          endRun('Barrière ou bloc touché (Haut / Espace pour sauter) !');
+          break;
+        } else {
+          endRun('Poteau touché ! Change de voie pour esquiver.');
+          break;
+        }
+      } else if (obs.z - obs.hitHalfZ > 18) {
+        scene.remove(obs.mesh);
+        obstacles.splice(i, 1);
       }
     }
 
@@ -686,8 +832,12 @@ function animate(now) {
     hudTimerEl.textContent = formatChrono(elapsedMs);
     hudDistanceEl.textContent = `${Math.floor(distanceM)} m`;
   } else {
-    // Gentle idle animation in menus
-    boardMesh.rotation.y = Math.sin(now * 0.002) * 0.08;
+    // Menu idle animation
+    runnerRig?.setState('run');
+    runnerRig?.update(dt, timeSec, 0.55, false);
+    world.updateWorld(dt, 10, Boolean(save.settings.highQuality));
+    camera.position.lerp(new THREE.Vector3(0, 3.2, 6.2), Math.min(1, dt * 6));
+    camera.lookAt(0, 1.25, 3.5);
   }
 
   renderer.render(scene, camera);
