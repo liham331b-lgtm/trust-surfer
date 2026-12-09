@@ -255,8 +255,8 @@ scene.background = new THREE.Color(0x050914);
 scene.fog = new THREE.FogExp2(0x050914, 0.013);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 260);
-camera.position.set(0, 5.2, 9.8);
-camera.lookAt(0, 1.7, -11);
+camera.position.set(0, 4.6, 9.2);
+camera.lookAt(0, 1.5, -18);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -319,8 +319,8 @@ function applyQualitySettings() {
 }
 
 // --- OBSTACLES & TRAINS ---
-const obstacles = []; // { kind, mesh, wheels?, lane, z, speedZ, width, height, depth, minY, maxY, reqCrouch?, reqJump? }
-const coins = [];     // { mesh, x, y, z }
+const obstacles = [];
+const coins = [];
 
 const railBarrierMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4, metalness: 0.3 });
 const stripeYellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
@@ -373,7 +373,6 @@ function createObstacleMesh(type) {
     return { mesh: g, hitW: 0.75, minY: 0, maxY: 2.2, reqJump: false, reqCrouch: false };
   }
 
-  // Suspended / overhead obstacle: pass underneath cleanly with 1-press crouch/slide
   const beam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.35, 1.25), overheadMat);
   beam.position.set(0, 2.42, 0);
   const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.25), postMat);
@@ -408,10 +407,8 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28) {
 
   let speedZ = 0;
   if (mode === 'oncoming') {
-    // Approaches the player faster than the world scroll
     speedZ = runSpeed * 0.55 + 10;
   } else if (mode === 'adjacent_cruise') {
-    // Moves along the track at a different speed than ground scroll
     speedZ = runSpeed * 0.25;
   }
 
@@ -454,10 +451,6 @@ function spawnObstacle(type, laneIdx, zPos) {
   });
 }
 
-/**
- * Procedural generator that always leaves at least one viable lane/action
- * and gives clear sightlines ahead.
- */
 function generateWave(sec, runSpeed) {
   const baseZ = -105;
   const difficulty = Math.min(1, sec / 90);
@@ -467,7 +460,6 @@ function generateWave(sec, runSpeed) {
   const roll = Math.random();
 
   if (roll < 0.34) {
-    // Train on 1 or 2 lanes, leaving safeLane open
     const trainLane = otherLanes[0];
     const trainMode =
       sec > 12 && Math.random() < 0.35 + difficulty * 0.25
@@ -477,15 +469,12 @@ function generateWave(sec, runSpeed) {
         : 'stationary';
     spawnTrain(trainLane, baseZ, trainMode, runSpeed);
 
-    // Optional second train on the other non-safe lane at higher difficulty
     if (difficulty > 0.25 && Math.random() < 0.45 + difficulty * 0.3) {
       spawnTrain(otherLanes[1], baseZ - 14, 'stationary', runSpeed);
     }
 
-    // Coins in a curve/line on safeLane
     spawnCoinLine(safeLane, baseZ + 6, 4, 3.8, 0);
   } else if (roll < 0.64) {
-    // Jumpable barriers with coins arcing over the jump
     const jumpTypes = ['rail_barrier', 'work_barrier', 'crate', 'concrete'];
     const t1 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
     spawnObstacle(t1, safeLane, baseZ);
@@ -496,12 +485,10 @@ function generateWave(sec, runSpeed) {
       spawnObstacle(t2, otherLanes[0], baseZ - 6);
     }
   } else if (roll < 0.86) {
-    // Suspended obstacle requiring 1-press crouch/slide + posts on side lanes
     spawnObstacle('overhead', safeLane, baseZ);
     spawnCoinLine(safeLane, baseZ + 4, 3, 3.5, 0);
     spawnObstacle('post', otherLanes[0], baseZ - 4);
   } else {
-    // Mixed sequence: low barrier followed by overhead obstacle on different lanes
     spawnObstacle('rail_barrier', safeLane, baseZ);
     spawnCoinLine(safeLane, baseZ + 2, 3, 3.0, 1.45);
     spawnObstacle('overhead', otherLanes[0], baseZ - 16);
@@ -517,10 +504,10 @@ function clearEntities() {
 }
 
 // --- GAME PHASE & INPUTS ---
-let phase = 'menu'; // 'menu' | 'playing' | 'gameover'
+let phase = 'menu';
 let laneIdx = 1;
 let vy = 0;
-let crouchTimer = 0; // Single-press crouch duration
+let crouchTimer = 0;
 let elapsedMs = 0;
 let distanceM = 0;
 let score = 0;
@@ -563,7 +550,6 @@ function triggerJump() {
   }
 }
 
-// Single-press crouch: one tap immediately crouches or pulls airborne player down into a slide
 function triggerSinglePressCrouch() {
   if (phase !== 'playing') return;
   crouchTimer = 0.75;
@@ -704,13 +690,11 @@ function animate(now) {
 
     world.updateWorld(dt, runSpeed, Boolean(save.settings.highQuality));
 
-    // Smooth lane transition & subtle lean
     const targetX = RAIL_LANES[laneIdx];
     const prevX = playerHolder.position.x;
     playerHolder.position.x += (targetX - playerHolder.position.x) * Math.min(1, dt * 19);
     playerHolder.rotation.z = THREE.MathUtils.clamp((prevX - playerHolder.position.x) * 0.14, -0.22, 0.22);
 
-    // Single-press crouch & arc jump
     if (crouchTimer > 0) {
       crouchTimer = Math.max(0, crouchTimer - dt);
     }
@@ -733,26 +717,23 @@ function animate(now) {
 
     runnerRig?.update(dt, timeSec, runSpeed / 28, shieldActive);
 
-    // Follow camera smoothly
-    camera.position.x += (playerHolder.position.x * 0.72 - camera.position.x) * Math.min(1, dt * 10);
-    camera.position.y = 5.0 + playerHolder.position.y * 0.35;
-    camera.lookAt(playerHolder.position.x * 0.55, 1.65 + playerHolder.position.y * 0.2, -12);
+    // Camera placed behind & slightly above the runner, looking forward down the tracks
+    camera.position.x += (playerHolder.position.x * 0.65 - camera.position.x) * Math.min(1, dt * 10);
+    camera.position.y += (4.5 + playerHolder.position.y * 0.35 - camera.position.y) * Math.min(1, dt * 10);
+    camera.position.z += (9.0 - camera.position.z) * Math.min(1, dt * 10);
+    camera.lookAt(playerHolder.position.x * 0.45, 1.45 + playerHolder.position.y * 0.2, -18);
 
-    // Procedural generation
     waveTimer -= dt;
     if (waveTimer <= 0) {
       generateWave(sec, runSpeed);
-      const minInterval = Math.max(0.62, 1.38 - sec * 0.011);
-      waveTimer = minInterval;
+      waveTimer = Math.max(0.62, 1.38 - sec * 0.011);
     }
 
-    // Player vertical hitbox
     const pBot = playerHolder.position.y;
     const pTop = playerHolder.position.y + (isCrouching ? 0.92 : 1.88);
     const pX = playerHolder.position.x;
     const pZ = playerHolder.position.z;
 
-    // Update & check coins (No-Coin rule)
     for (let i = coins.length - 1; i >= 0; i--) {
       const c = coins[i];
       c.z += runSpeed * dt;
@@ -782,7 +763,6 @@ function animate(now) {
       return;
     }
 
-    // Update & check trains & obstacles
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const obs = obstacles[i];
       obs.z += (runSpeed + obs.speedZ) * dt;
@@ -832,12 +812,12 @@ function animate(now) {
     hudTimerEl.textContent = formatChrono(elapsedMs);
     hudDistanceEl.textContent = `${Math.floor(distanceM)} m`;
   } else {
-    // Menu idle animation
+    // Menu view: behind & slightly above the runner looking forward
     runnerRig?.setState('run');
     runnerRig?.update(dt, timeSec, 0.55, false);
     world.updateWorld(dt, 10, Boolean(save.settings.highQuality));
-    camera.position.lerp(new THREE.Vector3(0, 3.2, 6.2), Math.min(1, dt * 6));
-    camera.lookAt(0, 1.25, 3.5);
+    camera.position.lerp(new THREE.Vector3(0, 4.5, 9.0), Math.min(1, dt * 6));
+    camera.lookAt(0, 1.45, -18);
   }
 
   renderer.render(scene, camera);
