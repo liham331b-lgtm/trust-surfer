@@ -31,7 +31,7 @@ const SHOP_ITEMS = [
   {
     id: 'shieldStart',
     title: '🛡️ Bouclier de départ',
-    desc: 'Absorbe 1 collision (pièce, obstacle ou train) par partie.',
+    desc: 'Absorbe 1 collision dangereuse (obstacle ou train) par partie.',
     price: 80,
     oneTime: true
   },
@@ -257,7 +257,6 @@ dirLight.shadow.camera.top = dCam;
 dirLight.shadow.camera.bottom = -dCam;
 scene.add(dirLight);
 
-// Subtle pickup flash light
 const pickupFlash = new THREE.PointLight(0xfef08a, 0, 12);
 scene.add(pickupFlash);
 
@@ -299,8 +298,8 @@ function applyQualitySettings() {
   scene.fog.density = high ? 0.012 : 0.008;
 }
 
-// --- VISUAL EFFECTS (PARTICLES, DUST, SPEED STREAKS) ---
-const fxParticles = []; // { mesh, vx, vy, vz, life, maxLife, scaleEnd }
+// --- VISUAL EFFECTS ---
+const fxParticles = [];
 const burstGeo = new THREE.OctahedronGeometry(0.13, 0);
 const burstMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 const dustGeo = new THREE.SphereGeometry(0.12, 8, 8);
@@ -344,7 +343,6 @@ function spawnShoeDust(x, y, z, count = 3) {
   }
 }
 
-// Subtle speed streaks around perimeter
 const streaks = [];
 const streakGeo = new THREE.BoxGeometry(0.04, 0.04, 3.8);
 const streakMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.22 });
@@ -375,6 +373,7 @@ const overheadMat = new THREE.MeshStandardMaterial({
 function createObstacleMesh(type) {
   const g = new THREE.Group();
 
+  // Tightly fitted hitboxes matching actual visual dimensions
   if (type === 'rail_barrier' || type === 'work_barrier') {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.95, 0.35), railBarrierMat);
     bar.position.set(0, 0.65, 0);
@@ -385,21 +384,21 @@ function createObstacleMesh(type) {
     const legR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 0.35), concreteMat);
     legR.position.set(1.05, 0.55, 0);
     g.add(bar, band, legL, legR);
-    return { mesh: g, hitW: 1.25, minY: 0, maxY: 1.15, reqJump: true, reqCrouch: false };
+    return { mesh: g, hitW: 1.18, hitHalfZ: 0.25, minY: 0, maxY: 1.08, reqJump: true, reqCrouch: false };
   }
 
   if (type === 'crate') {
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.15, 1.75), crateMat);
     box.position.set(0, 0.575, 0);
     g.add(box);
-    return { mesh: g, hitW: 1.05, minY: 0, maxY: 1.15, reqJump: true, reqCrouch: false };
+    return { mesh: g, hitW: 0.88, hitHalfZ: 0.85, minY: 0, maxY: 1.12, reqJump: true, reqCrouch: false };
   }
 
   if (type === 'concrete') {
     const block = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.05, 1.1), concreteMat);
     block.position.set(0, 0.525, 0);
     g.add(block);
-    return { mesh: g, hitW: 1.25, minY: 0, maxY: 1.05, reqJump: true, reqCrouch: false };
+    return { mesh: g, hitW: 1.15, hitHalfZ: 0.52, minY: 0, maxY: 1.02, reqJump: true, reqCrouch: false };
   }
 
   if (type === 'post') {
@@ -408,9 +407,10 @@ function createObstacleMesh(type) {
     const sign = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.14), stripeYellowMat);
     sign.position.set(0, 1.85, 0);
     g.add(post, sign);
-    return { mesh: g, hitW: 0.75, minY: 0, maxY: 2.2, reqJump: false, reqCrouch: false };
+    return { mesh: g, hitW: 0.55, hitHalfZ: 0.32, minY: 0, maxY: 2.15, reqJump: false, reqCrouch: false };
   }
 
+  // Overhead beam: leaves slide space below (minY = 1.78)
   const beam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.35, 1.25), overheadMat);
   beam.position.set(0, 2.42, 0);
   const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.25), postMat);
@@ -418,23 +418,46 @@ function createObstacleMesh(type) {
   const strutR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.25), postMat);
   strutR.position.set(1.25, 3.1, 0);
   g.add(beam, strutL, strutR);
-  return { mesh: g, hitW: 1.3, minY: 1.75, maxY: 3.15, reqJump: false, reqCrouch: true };
+  return { mesh: g, hitW: 1.25, hitHalfZ: 0.58, minY: 1.78, maxY: 3.1, reqJump: false, reqCrouch: true };
 }
 
-function spawnCoinLine(laneIdx, startZ, count, spacing = 3.8, arcLift = 0, baseElevation = 0.95) {
+function spawnCoinAt(x, y, z, phase = 0) {
+  const coin = createCoinMesh();
+  coin.position.set(x, y, z);
+  coin.rotation.y = phase;
+  coin.castShadow = Boolean(save.settings.highQuality);
+  scene.add(coin);
+  coins.push({ mesh: coin, x, y, z, phase });
+}
+
+function spawnCoinLine(laneIdx, startZ, count, spacing = 3.4, arcLift = 0, baseElevation = 0.88) {
+  const x = RAIL_LANES[laneIdx];
   for (let i = 0; i < count; i++) {
-    const coin = createCoinMesh();
     const t = count > 1 ? i / (count - 1) : 0.5;
     const arcY = arcLift > 0 ? Math.sin(t * Math.PI) * arcLift : 0;
-    const x = RAIL_LANES[laneIdx];
     const y = baseElevation + arcY;
     const z = startZ - i * spacing;
-    coin.position.set(x, y, z);
-    coin.rotation.y = i * 0.35;
-    coin.castShadow = Boolean(save.settings.highQuality);
-    scene.add(coin);
-    coins.push({ mesh: coin, x, y, z, phase: i * 0.45 });
+    spawnCoinAt(x, y, z, i * 0.35);
   }
+}
+
+// Places coins along the outer/inner side of a train without blocking the lane
+function spawnSideCoinLine(xPos, startZ, count, spacing = 3.6, y = 0.92) {
+  for (let i = 0; i < count; i++) {
+    spawnCoinAt(xPos, y, startZ - i * spacing, i * 0.4);
+  }
+}
+
+function isLaneClearNear(laneIdx, zPos, minGapZ = 18) {
+  const laneX = RAIL_LANES[laneIdx];
+  for (let i = 0; i < obstacles.length; i++) {
+    const obs = obstacles[i];
+    if (Math.abs(obs.mesh.position.x - laneX) > 1.2) continue;
+    if (Math.abs(obs.z - zPos) < obs.hitHalfZ + minGapZ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28, wagons = 2, options = {}) {
@@ -461,8 +484,8 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28, wagons = 
     lane: laneIdx,
     z: zPos,
     speedZ,
-    hitW: 1.34,
-    hitHalfZ: train.length / 2,
+    hitW: 1.26,
+    hitHalfZ: train.length / 2 - 0.15,
     minY: 0,
     maxY: train.height,
     announcedPass: false
@@ -470,6 +493,7 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 28, wagons = 
 }
 
 function spawnObstacle(type, laneIdx, zPos) {
+  if (!isLaneClearNear(laneIdx, zPos, 16)) return;
   const spec = createObstacleMesh(type);
   spec.mesh.position.set(RAIL_LANES[laneIdx], 0, zPos);
   spec.mesh.traverse((obj) => {
@@ -488,7 +512,7 @@ function spawnObstacle(type, laneIdx, zPos) {
     z: zPos,
     speedZ: 0,
     hitW: spec.hitW,
-    hitHalfZ: 0.65,
+    hitHalfZ: spec.hitHalfZ,
     minY: spec.minY,
     maxY: spec.maxY,
     reqJump: spec.reqJump,
@@ -497,52 +521,53 @@ function spawnObstacle(type, laneIdx, zPos) {
 }
 
 function generateWave(sec, runSpeed) {
-  const baseZ = -108;
+  const baseZ = -112;
   const difficulty = Math.min(1, sec / 90);
-  const safeLane = Math.floor(Math.random() * 3);
-  const otherLanes = [0, 1, 2].filter((l) => l !== safeLane);
+  const climbLane = Math.floor(Math.random() * 3);
+  const sideLanes = [0, 1, 2].filter((l) => l !== climbLane);
 
   const roll = Math.random();
 
-  if (roll < 0.36) {
-    const climbLane = safeLane;
-    const wagons = 2 + (Math.random() < 0.45 ? 1 : 0);
+  if (roll < 0.42) {
+    // Climbable train with rear ramp: keep approach in front of the ramp 100% clear of obstacles & blocking coins
+    const wagons = 2 + (Math.random() < 0.5 ? 1 : 0);
     spawnTrain(climbLane, baseZ, 'stationary', runSpeed, wagons, {
       climbable: true,
       hasRearRamp: true,
-      hasFrontRamp: Math.random() < 0.55
+      hasFrontRamp: Math.random() < 0.65
     });
 
     const trainData = createDetailedTrain('passenger', wagons, {});
-    const roofCoinY = trainData.roofY + 0.95;
-    // Coins leading up the rear ramp and along the roof deck
-    spawnCoinLine(climbLane, baseZ + wagons * 7.5 + 5.5, 2, 3.0, 0, 1.35);
-    spawnCoinLine(climbLane, baseZ + wagons * 7.5 - 2, 4, 3.6, 0, roofCoinY);
+    const roofCoinY = trainData.roofY + 0.92;
+    const halfLen = (wagons * 15) / 2;
 
-    const mode = sec > 10 && Math.random() < 0.4 + difficulty * 0.25 ? 'oncoming' : 'adjacent_cruise';
-    spawnTrain(otherLanes[0], baseZ - 10, mode, runSpeed, 2, { climbable: false });
+    // Reward coins starting AFTER the ramp entry (on top/along the roof deck) + side coins
+    spawnCoinLine(climbLane, baseZ + halfLen - 2.5, 5, 3.4, 0, roofCoinY);
+    spawnSideCoinLine(RAIL_LANES[climbLane] + 1.85, baseZ + halfLen - 1, 4, 4.2, 0.92);
+
+    // Adjacent dynamic train or jump/slide obstacle on side lanes well clear of ramp entry
+    const mode = sec > 10 && Math.random() < 0.38 + difficulty * 0.25 ? 'oncoming' : 'adjacent_cruise';
+    spawnTrain(sideLanes[0], baseZ - 14, mode, runSpeed, 2, { climbable: false });
     if (mode === 'oncoming') {
       railwayAudio.playChouChou();
     }
-  } else if (roll < 0.64) {
+
+    if (Math.random() < 0.7) {
+      spawnObstacle('overhead', sideLanes[1], baseZ - 6);
+      spawnCoinLine(sideLanes[1], baseZ - 3, 3, 3.2, 0, 0.55); // Slide-accessible coins
+    }
+  } else if (roll < 0.7) {
     const jumpTypes = ['rail_barrier', 'work_barrier', 'crate', 'concrete'];
     const t1 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
-    spawnObstacle(t1, safeLane, baseZ);
-    spawnCoinLine(safeLane, baseZ + 3, 3, 3.2, 1.55);
+    spawnObstacle(t1, climbLane, baseZ);
+    spawnCoinLine(climbLane, baseZ + 2.5, 4, 3.0, 1.45, 0.88); // Jump arc coins
 
-    if (Math.random() < 0.65) {
-      const t2 = jumpTypes[Math.floor(Math.random() * jumpTypes.length)];
-      spawnObstacle(t2, otherLanes[0], baseZ - 6);
-    }
-  } else if (roll < 0.85) {
-    spawnObstacle('overhead', safeLane, baseZ);
-    spawnCoinLine(safeLane, baseZ + 4, 3, 3.5, 0);
-    spawnObstacle('post', otherLanes[0], baseZ - 4);
+    spawnCoinLine(sideLanes[0], baseZ + 6, 4, 3.4, 0, 0.88);
   } else {
-    spawnObstacle('rail_barrier', safeLane, baseZ);
-    spawnCoinLine(safeLane, baseZ + 2, 3, 3.0, 1.45);
-    spawnObstacle('overhead', otherLanes[0], baseZ - 16);
-    spawnCoinLine(otherLanes[0], baseZ - 12, 3, 3.2, 0);
+    spawnObstacle('overhead', climbLane, baseZ);
+    spawnCoinLine(climbLane, baseZ + 3, 4, 3.2, 0, 0.55); // Low coins under overhead beam
+    spawnObstacle('post', sideLanes[0], baseZ - 8);
+    spawnCoinLine(sideLanes[1], baseZ + 5, 4, 3.4, 0, 0.88);
   }
 }
 
@@ -568,7 +593,7 @@ let elapsedMs = 0;
 let distanceM = 0;
 let score = 0;
 let shieldActive = false;
-let waveTimer = 0.45;
+let waveTimer = 0.55;
 let lastZone = 'station';
 
 function currentSupportHeight(x, z) {
@@ -577,7 +602,7 @@ function currentSupportHeight(x, z) {
     const obs = obstacles[i];
     if (obs.kind !== 'train' || !obs.climbable) continue;
     const dx = Math.abs(obs.mesh.position.x - x);
-    if (dx > obs.hitW + 0.15) continue;
+    if (dx > obs.hitW + 0.12) continue;
 
     const relZ = z - obs.z;
     for (let r = 0; r < obs.ramps.length; r++) {
@@ -609,7 +634,7 @@ function startRun() {
   elapsedMs = 0;
   distanceM = 0;
   score = 0;
-  waveTimer = 0.45;
+  waveTimer = 0.55;
 
   shieldActive = Boolean(save.upgrades.shieldStart);
   if (shieldActive) {
@@ -631,7 +656,7 @@ function startRun() {
 function triggerJump() {
   if (phase !== 'playing') return;
   const groundY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
-  if (playerHolder.position.y <= groundY + 0.14) {
+  if (playerHolder.position.y <= groundY + 0.16) {
     vy = 13.8;
     crouchTimer = 0;
     wasOnTrain = false;
@@ -820,13 +845,11 @@ function animate(now) {
 
     world.updateWorld(dt, runSpeed, Boolean(save.settings.highQuality));
 
-    // Speed lines motion
     for (const s of streaks) {
       s.position.z += runSpeed * 1.45 * dt;
       if (s.position.z > 14) s.position.z -= 108;
     }
 
-    // Smooth lane transition & lean
     const targetX = RAIL_LANES[laneIdx];
     const prevX = playerHolder.position.x;
     playerHolder.position.x += (targetX - playerHolder.position.x) * Math.min(1, dt * 22);
@@ -837,7 +860,6 @@ function animate(now) {
     }
     const isCrouching = crouchTimer > 0;
 
-    // Gravity & surface physics on rails, ramps, and train roofs
     const supportY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
     const canLandOnRoof = supportY > 0.15 && playerHolder.position.y <= supportY + 0.25 && vy <= 1.5;
 
@@ -896,7 +918,6 @@ function animate(now) {
 
     runnerRig?.update(dt, timeSec, runSpeed / 28, shieldActive, isCrouching);
 
-    // Subtle speed FOV & camera landing cushion
     const targetFov = 62 + speedRatio * 5.5;
     if (Math.abs(camera.fov - targetFov) > 0.02) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
@@ -914,7 +935,7 @@ function animate(now) {
     waveTimer -= dt;
     if (waveTimer <= 0) {
       generateWave(sec, runSpeed);
-      waveTimer = Math.max(0.64, 1.36 - sec * 0.01);
+      waveTimer = Math.max(0.68, 1.42 - sec * 0.009);
     }
 
     const pBot = playerHolder.position.y;
@@ -922,38 +943,34 @@ function animate(now) {
     const pX = playerHolder.position.x;
     const pZ = playerHolder.position.z;
 
-    // Upright metallic gold coins rotating 360° smoothly on their vertical Y axis
+    // Coin collection only (exact coin radius/height bounds, never triggers Game Over)
     for (let i = coins.length - 1; i >= 0; i--) {
       const c = coins[i];
       c.z += runSpeed * dt;
       c.mesh.position.z = c.z;
-      c.mesh.position.y = c.y + Math.sin(timeSec * 4.6 + c.phase) * 0.1;
+      const liveY = c.y + Math.sin(timeSec * 4.6 + c.phase) * 0.08;
+      c.mesh.position.y = liveY;
       c.mesh.rotation.y += dt * 4.5;
 
-      if (Math.abs(c.z - pZ) < 0.95 && Math.abs(c.x - pX) < 0.95 && pTop >= c.y - 0.65 && pBot <= c.y + 0.65) {
+      const hitCoinZ = Math.abs(c.z - pZ) < 0.58;
+      const hitCoinX = Math.abs(c.x - pX) < 0.72;
+      const hitCoinY = pTop >= liveY - 0.62 && pBot <= liveY + 0.62;
+
+      if (hitCoinZ && hitCoinX && hitCoinY) {
         railwayAudio.playCoinPickup();
-        spawnBurstParticles(c.x, c.mesh.position.y, c.z, 10);
-        if (shieldActive) {
-          shieldActive = false;
-          shieldBadgeEl.classList.add('hidden');
-          scene.remove(c.mesh);
-          coins.splice(i, 1);
-        } else {
-          endRun('⚠️ MODE NO-COIN : Tu as touché une pièce dorée !');
-          break;
-        }
+        spawnBurstParticles(c.x, liveY, c.z, 10);
+        save.coins += 1;
+        score += 25 * boostMult;
+        persistSave();
+        scene.remove(c.mesh);
+        coins.splice(i, 1);
       } else if (c.z > 18) {
         scene.remove(c.mesh);
         coins.splice(i, 1);
       }
     }
 
-    if (phase !== 'playing') {
-      renderer.render(scene, camera);
-      requestAnimationFrame(animate);
-      return;
-    }
-
+    // Hazardous obstacles & trains only
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const obs = obstacles[i];
       obs.z += (runSpeed + obs.speedZ) * dt;
@@ -970,16 +987,15 @@ function animate(now) {
         }
       }
 
-      // Allow running/sliding/jumping smoothly on or across climbable train roofs
       if (obs.kind === 'train' && obs.climbable && wasOnTrain && Math.abs(obs.mesh.position.x - pX) < obs.hitW) {
         continue;
       }
 
       const dz = Math.abs(obs.z - pZ);
       const dx = Math.abs(obs.mesh.position.x - pX);
-      const dy = pTop >= obs.minY + 0.08 && pBot <= obs.maxY;
+      const dy = pTop >= obs.minY + 0.06 && pBot <= obs.maxY - 0.04;
 
-      if (dz < obs.hitHalfZ + 0.52 && dx < obs.hitW && dy) {
+      if (dz < obs.hitHalfZ + 0.36 && dx < obs.hitW && dy) {
         if (shieldActive) {
           shieldActive = false;
           shieldBadgeEl.classList.add('hidden');
