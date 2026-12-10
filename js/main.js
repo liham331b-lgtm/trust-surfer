@@ -9,12 +9,17 @@ const DEFAULT_AVATAR =
     `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="12" fill="#1e293b"/><rect x="24" y="20" width="48" height="48" rx="6" fill="#38bdf8"/><rect x="34" y="36" width="10" height="10" fill="#0f172a"/><rect x="52" y="36" width="10" height="10" fill="#0f172a"/><rect x="36" y="54" width="24" height="6" fill="#0f172a"/></svg>`
   );
 
+function byId(id) {
+  return document.getElementById(id);
+}
+
 let currentUser = null;
 let tabLeaseId = '';
 let pendingAvatarData = '';
 let profileAvatarDraft = '';
 let activeLeaderboardTab = 'nocoin';
 let leaderboardCache = { byNoCoin: [], byScore: [], byTime: [] };
+let dayCycleMode = 'auto'; // 'auto' | 'day' | 'night'
 
 const railwayAudio = new RailwayAudio(() => Boolean(currentUser?.settings?.sound ?? true));
 
@@ -62,32 +67,33 @@ function readImageFileAsDataUrl(file, cb) {
   reader.readAsDataURL(file);
 }
 
-const authScreen = document.getElementById('auth-screen');
-const authFeedback = document.getElementById('auth-feedback');
-const formLogin = document.getElementById('form-login');
-const formRegister = document.getElementById('form-register');
-const formRecover = document.getElementById('form-recover');
+const authScreen = byId('auth-screen');
+const authFeedback = byId('auth-feedback');
+const formLogin = byId('form-login');
+const formRegister = byId('form-register');
+const formRecover = byId('form-recover');
 
-const hudEl = document.getElementById('hud');
-const hudScoreEl = document.getElementById('hud-score');
-const hudTimerEl = document.getElementById('hud-timer');
-const hudNoCoinEl = document.getElementById('hud-nocoin');
-const hudRunCoinsEl = document.getElementById('hud-run-coins');
-const hudGoldEl = document.getElementById('hud-gold');
-const hudJumpStateEl = document.getElementById('hud-jump-state');
-const hudGoldTimerEl = document.getElementById('hud-gold-timer');
+const hudEl = byId('hud');
+const hudScoreEl = byId('hud-score');
+const hudTimerEl = byId('hud-timer');
+const hudNoCoinEl = byId('hud-nocoin');
+const hudRunCoinsEl = byId('hud-run-coins');
+const hudGoldEl = byId('hud-gold');
+const hudJumpStateEl = byId('hud-jump-state');
+const hudGoldTimerEl = byId('hud-gold-timer');
 
 const overlays = {
-  'menu-main': document.getElementById('menu-main'),
-  'menu-shop': document.getElementById('menu-shop'),
-  'menu-leaderboard': document.getElementById('menu-leaderboard'),
-  'menu-profile': document.getElementById('menu-profile'),
-  'menu-servers': document.getElementById('menu-servers'),
-  'menu-settings': document.getElementById('menu-settings'),
-  'menu-gameover': document.getElementById('menu-gameover')
+  'menu-main': byId('menu-main'),
+  'menu-shop': byId('menu-shop'),
+  'menu-leaderboard': byId('menu-leaderboard'),
+  'menu-profile': byId('menu-profile'),
+  'menu-servers': byId('menu-servers'),
+  'menu-settings': byId('menu-settings'),
+  'menu-gameover': byId('menu-gameover')
 };
 
 function setAuthFeedback(msg, type = 'error') {
+  if (!authFeedback) return;
   if (!msg) {
     authFeedback.classList.add('hidden');
     authFeedback.textContent = '';
@@ -99,26 +105,26 @@ function setAuthFeedback(msg, type = 'error') {
 
 function showScreen(screenId) {
   if (!currentUser) {
-    authScreen.classList.remove('hidden');
-    authScreen.classList.add('active');
-    Object.values(overlays).forEach((el) => el.classList.add('hidden'));
-    hudEl.classList.add('hidden');
+    authScreen?.classList.remove('hidden');
+    authScreen?.classList.add('active');
+    Object.values(overlays).forEach((el) => el?.classList.add('hidden'));
+    hudEl?.classList.add('hidden');
     return;
   }
-  authScreen.classList.add('hidden');
-  authScreen.classList.remove('active');
+  authScreen?.classList.add('hidden');
+  authScreen?.classList.remove('active');
 
   Object.values(overlays).forEach((el) => {
-    el.classList.add('hidden');
-    el.classList.remove('active');
+    el?.classList.add('hidden');
+    el?.classList.remove('active');
   });
 
   if (screenId && overlays[screenId]) {
     overlays[screenId].classList.remove('hidden');
     overlays[screenId].classList.add('active');
-    hudEl.classList.add('hidden');
+    hudEl?.classList.add('hidden');
   } else {
-    hudEl.classList.remove('hidden');
+    hudEl?.classList.remove('hidden');
   }
 }
 
@@ -133,26 +139,26 @@ function refreshAllUI() {
   }
 
   const av = avatarSrc(currentUser);
-  document.getElementById('top-avatar').src = av;
-  document.getElementById('top-username').textContent = currentUser.displayName || currentUser.username;
-  document.getElementById('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
-  hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
+  if (byId('top-avatar')) byId('top-avatar').src = av;
+  if (byId('top-username')) byId('top-username').textContent = currentUser.displayName || currentUser.username;
+  if (byId('top-gold-countdown')) byId('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
+  if (hudGoldTimerEl) hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
 
-  document.getElementById('menu-gold').textContent = Math.floor(currentUser.gold);
-  document.getElementById('menu-coins').textContent = Math.floor(runCoins);
-  document.getElementById('shop-gold').textContent = Math.floor(currentUser.gold);
-  hudGoldEl.textContent = Math.floor(currentUser.gold);
+  if (byId('menu-gold')) byId('menu-gold').textContent = Math.floor(currentUser.gold || 0);
+  if (byId('menu-coins')) byId('menu-coins').textContent = Math.floor(runCoins || 0);
+  if (byId('shop-gold')) byId('shop-gold').textContent = Math.floor(currentUser.gold || 0);
+  if (hudGoldEl) hudGoldEl.textContent = Math.floor(currentUser.gold || 0);
 
-  document.getElementById('prof-username-tag').textContent = `@${currentUser.username}`;
-  document.getElementById('prof-avatar').src = profileAvatarDraft || av;
-  document.getElementById('prof-gold').textContent = Math.floor(currentUser.gold);
-  document.getElementById('prof-best-time').textContent = formatChrono(currentUser.bestTimeMs);
-  document.getElementById('prof-best-nocoin').textContent = formatChrono(currentUser.bestNoCoinMs);
-  document.getElementById('prof-runs').textContent = Math.floor(currentUser.totalRuns);
-  document.getElementById('prof-best-score').textContent = Math.floor(currentUser.bestScore);
+  if (byId('prof-username-tag')) byId('prof-username-tag').textContent = `@${currentUser.username}`;
+  if (byId('prof-avatar')) byId('prof-avatar').src = profileAvatarDraft || av;
+  if (byId('prof-gold')) byId('prof-gold').textContent = Math.floor(currentUser.gold || 0);
+  if (byId('prof-best-time')) byId('prof-best-time').textContent = formatChrono(currentUser.bestTimeMs);
+  if (byId('prof-best-nocoin')) byId('prof-best-nocoin').textContent = formatChrono(currentUser.bestNoCoinMs);
+  if (byId('prof-runs')) byId('prof-runs').textContent = Math.floor(currentUser.totalRuns || 0);
+  if (byId('prof-best-score')) byId('prof-best-score').textContent = Math.floor(currentUser.bestScore || 0);
 
-  document.getElementById('set-sound').checked = Boolean(currentUser.settings?.sound ?? true);
-  document.getElementById('set-quality').checked = Boolean(currentUser.settings?.highQuality ?? true);
+  if (byId('set-sound')) byId('set-sound').checked = Boolean(currentUser.settings?.sound ?? true);
+  if (byId('set-quality')) byId('set-quality').checked = Boolean(currentUser.settings?.highQuality ?? true);
 
   renderShop();
   renderProfileOwnedChars();
@@ -163,13 +169,17 @@ function refreshAllUI() {
 
 function renderShop() {
   if (!currentUser) return;
-  const charGrid = document.getElementById('shop-characters');
-  const cosGrid = document.getElementById('shop-cosmetics');
+  const charGrid = byId('shop-characters');
+  const cosGrid = byId('shop-cosmetics');
+  if (!charGrid || !cosGrid) return;
   charGrid.innerHTML = '';
   cosGrid.innerHTML = '';
 
+  const ownedChars = Array.isArray(currentUser.ownedChars) ? currentUser.ownedChars : ['cyber'];
+  const ownedItems = Array.isArray(currentUser.ownedItems) ? currentUser.ownedItems : ['skin_cyber_classic'];
+
   BLOCK_CHARACTERS.forEach((ch) => {
-    const owned = currentUser.ownedChars.includes(ch.id);
+    const owned = ownedChars.includes(ch.id);
     const equipped = currentUser.selectedChar === ch.id;
     const card = document.createElement('div');
     card.className = 'shop-card';
@@ -211,7 +221,7 @@ function renderShop() {
     } else {
       btn.textContent = `ACHETER (${ch.price} GOLD)`;
       btn.classList.add('mc-btn-gold');
-      btn.disabled = currentUser.gold < ch.price;
+      btn.disabled = (currentUser.gold || 0) < ch.price;
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
@@ -235,7 +245,7 @@ function renderShop() {
   });
 
   COSMETIC_ITEMS.forEach((item) => {
-    const owned = currentUser.ownedItems.includes(item.id);
+    const owned = ownedItems.includes(item.id);
     const equipped = currentUser.selectedTrail === item.trail;
     const card = document.createElement('div');
     card.className = 'shop-card';
@@ -277,7 +287,7 @@ function renderShop() {
     } else {
       btn.textContent = `ACHETER (${item.price} GOLD)`;
       btn.classList.add('mc-btn-gold');
-      btn.disabled = currentUser.gold < item.price;
+      btn.disabled = (currentUser.gold || 0) < item.price;
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
@@ -303,9 +313,10 @@ function renderShop() {
 
 function renderProfileOwnedChars() {
   if (!currentUser) return;
-  const wrap = document.getElementById('prof-owned-chars');
+  const wrap = byId('prof-owned-chars');
+  if (!wrap) return;
   wrap.innerHTML = '';
-  currentUser.ownedChars.forEach((cid) => {
+  (currentUser.ownedChars || ['cyber']).forEach((cid) => {
     const ch = BLOCK_CHARACTERS.find((x) => x.id === cid);
     const pill = document.createElement('span');
     pill.className = 'mc-pill';
@@ -323,7 +334,8 @@ async function fetchLeaderboard() {
 }
 
 function renderLeaderboard() {
-  const listEl = document.getElementById('leaderboard-list');
+  const listEl = byId('leaderboard-list');
+  if (!listEl) return;
   listEl.innerHTML = '';
   const rows =
     activeLeaderboardTab === 'score'
@@ -371,237 +383,267 @@ function renderLeaderboard() {
 
 function switchAuthTab(tab) {
   document.querySelectorAll('#auth-screen .mc-tab').forEach((t) => t.classList.remove('active'));
-  formLogin.classList.add('hidden');
-  formRegister.classList.add('hidden');
-  formRecover.classList.add('hidden');
+  formLogin?.classList.add('hidden');
+  formRegister?.classList.add('hidden');
+  formRecover?.classList.add('hidden');
   setAuthFeedback('');
 
   if (tab === 'register') {
-    document.getElementById('tab-register').classList.add('active');
-    formRegister.classList.remove('hidden');
+    byId('tab-register')?.classList.add('active');
+    formRegister?.classList.remove('hidden');
   } else if (tab === 'recover') {
-    document.getElementById('tab-recover').classList.add('active');
-    formRecover.classList.remove('hidden');
+    byId('tab-recover')?.classList.add('active');
+    formRecover?.classList.remove('hidden');
   } else {
-    document.getElementById('tab-login').classList.add('active');
-    formLogin.classList.remove('hidden');
+    byId('tab-login')?.classList.add('active');
+    formLogin?.classList.remove('hidden');
   }
 }
 
-document.getElementById('tab-login').addEventListener('click', () => switchAuthTab('login'));
-document.getElementById('tab-register').addEventListener('click', () => switchAuthTab('register'));
-document.getElementById('tab-recover').addEventListener('click', () => switchAuthTab('recover'));
+function bindAllUIEvents() {
+  byId('tab-login')?.addEventListener('click', () => switchAuthTab('login'));
+  byId('tab-register')?.addEventListener('click', () => switchAuthTab('register'));
+  byId('tab-recover')?.addEventListener('click', () => switchAuthTab('recover'));
 
-document.getElementById('toggle-login-pw').addEventListener('click', () => {
-  const inp = document.getElementById('login-password');
-  inp.type = inp.type === 'password' ? 'text' : 'password';
-});
-
-document.getElementById('reg-avatar-preview').src = DEFAULT_AVATAR;
-document.getElementById('reg-avatar-file').addEventListener('change', (e) => {
-  readImageFileAsDataUrl(e.target.files?.[0], (dataUrl) => {
-    pendingAvatarData = dataUrl;
-    document.getElementById('reg-avatar-preview').src = dataUrl;
+  byId('toggle-login-pw')?.addEventListener('click', () => {
+    const inp = byId('login-password');
+    if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
   });
-});
 
-formLogin.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  setAuthFeedback('');
-  try {
-    const identifier = document.getElementById('login-identifier').value.trim();
-    const password = document.getElementById('login-password').value;
-    const data = await api('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ identifier, password })
+  if (byId('reg-avatar-preview')) byId('reg-avatar-preview').src = DEFAULT_AVATAR;
+  byId('reg-avatar-file')?.addEventListener('change', (e) => {
+    readImageFileAsDataUrl(e.target.files?.[0], (dataUrl) => {
+      pendingAvatarData = dataUrl;
+      if (byId('reg-avatar-preview')) byId('reg-avatar-preview').src = dataUrl;
     });
-    currentUser = data.user;
-    tabLeaseId = data.leaseId || '';
-    profileAvatarDraft = '';
-    document.getElementById('prof-display-name').value = currentUser.displayName || currentUser.username;
+  });
+
+  formLogin?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthFeedback('');
+    try {
+      const identifier = (byId('login-identifier')?.value || '').trim();
+      const password = byId('login-password')?.value || '';
+      const data = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier, password })
+      });
+      currentUser = data.user;
+      tabLeaseId = data.leaseId || '';
+      profileAvatarDraft = '';
+      if (byId('prof-display-name')) byId('prof-display-name').value = currentUser.displayName || currentUser.username;
+      refreshAllUI();
+      showScreen('menu-main');
+      fetchLeaderboard();
+    } catch (err) {
+      setAuthFeedback(err.message, 'error');
+    }
+  });
+
+  formRegister?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthFeedback('');
+    try {
+      const username = (byId('reg-username')?.value || '').trim();
+      const email = (byId('reg-email')?.value || '').trim();
+      const password = byId('reg-password')?.value || '';
+      const confirmPassword = byId('reg-confirm')?.value || '';
+
+      const data = await api('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          username,
+          email,
+          password,
+          confirmPassword,
+          avatarData: pendingAvatarData
+        })
+      });
+      currentUser = data.user;
+      tabLeaseId = data.leaseId || '';
+      pendingAvatarData = '';
+      profileAvatarDraft = '';
+      if (byId('prof-display-name')) byId('prof-display-name').value = currentUser.displayName || currentUser.username;
+      refreshAllUI();
+      showScreen('menu-main');
+      fetchLeaderboard();
+    } catch (err) {
+      setAuthFeedback(err.message, 'error');
+    }
+  });
+
+  formRecover?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthFeedback('');
+    try {
+      const email = (byId('rec-email')?.value || '').trim();
+      const newPassword = byId('rec-password')?.value || '';
+      const data = await api('/api/auth/recover', {
+        method: 'POST',
+        body: JSON.stringify({ email, newPassword })
+      });
+      setAuthFeedback(data.message || 'Mot de passe mis à jour.', 'ok');
+      switchAuthTab('login');
+    } catch (err) {
+      setAuthFeedback(err.message, 'error');
+    }
+  });
+
+  byId('btn-logout')?.addEventListener('click', async () => {
+    phase = 'menu';
+    clearEntities();
+    railwayAudio.updateContinuous(0, false, 0, false, false);
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    currentUser = null;
+    tabLeaseId = '';
+    showScreen(null);
+  });
+
+  byId('prof-avatar-file')?.addEventListener('change', (e) => {
+    readImageFileAsDataUrl(e.target.files?.[0], (dataUrl) => {
+      profileAvatarDraft = dataUrl;
+      if (byId('prof-avatar')) byId('prof-avatar').src = dataUrl;
+    });
+  });
+
+  byId('btn-save-profile')?.addEventListener('click', async () => {
+    if (!currentUser) return;
+    const displayName = (byId('prof-display-name')?.value || '').trim();
+    const payload = { displayName };
+    if (profileAvatarDraft) payload.avatarData = profileAvatarDraft;
+    try {
+      const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) });
+      currentUser = data.user;
+      profileAvatarDraft = '';
+      railwayAudio.playCoinPickup();
+      refreshAllUI();
+      alert('Profil enregistré.');
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  byId('btn-shop')?.addEventListener('click', () => {
     refreshAllUI();
-    showScreen('menu-main');
+    showScreen('menu-shop');
+  });
+  byId('btn-leaderboard')?.addEventListener('click', () => {
     fetchLeaderboard();
-  } catch (err) {
-    setAuthFeedback(err.message, 'error');
-  }
-});
-
-formRegister.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  setAuthFeedback('');
-  try {
-    const username = document.getElementById('reg-username').value.trim();
-    const email = document.getElementById('reg-email').value.trim();
-    const password = document.getElementById('reg-password').value;
-    const confirmPassword = document.getElementById('reg-confirm').value;
-
-    const data = await api('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({
-        username,
-        email,
-        password,
-        confirmPassword,
-        avatarData: pendingAvatarData
-      })
-    });
-    currentUser = data.user;
-    tabLeaseId = data.leaseId || '';
-    pendingAvatarData = '';
-    profileAvatarDraft = '';
-    document.getElementById('prof-display-name').value = currentUser.displayName || currentUser.username;
+    showScreen('menu-leaderboard');
+  });
+  byId('btn-profile')?.addEventListener('click', () => {
+    if (currentUser && byId('prof-display-name')) {
+      byId('prof-display-name').value = currentUser.displayName || currentUser.username;
+      profileAvatarDraft = '';
+    }
     refreshAllUI();
+    showScreen('menu-profile');
+  });
+  byId('btn-servers')?.addEventListener('click', () => showScreen('menu-servers'));
+  byId('btn-settings')?.addEventListener('click', () => showScreen('menu-settings'));
+
+  byId('btn-play')?.addEventListener('click', startRun);
+  byId('btn-replay')?.addEventListener('click', startRun);
+  byId('btn-go-menu')?.addEventListener('click', () => {
+    phase = 'menu';
+    clearEntities();
+    railwayAudio.updateContinuous(0, false, 0, false, false);
+    runnerRig?.setState('run');
     showScreen('menu-main');
-    fetchLeaderboard();
-  } catch (err) {
-    setAuthFeedback(err.message, 'error');
-  }
-});
+  });
 
-formRecover.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  setAuthFeedback('');
-  try {
-    const email = document.getElementById('rec-email').value.trim();
-    const newPassword = document.getElementById('rec-password').value;
-    const data = await api('/api/auth/recover', {
-      method: 'POST',
-      body: JSON.stringify({ email, newPassword })
+  document.querySelectorAll('.lb-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.lb-tab').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeLeaderboardTab = btn.getAttribute('data-lb') || 'nocoin';
+      renderLeaderboard();
     });
-    setAuthFeedback(data.message || 'Mot de passe mis à jour.', 'ok');
-    switchAuthTab('login');
-  } catch (err) {
-    setAuthFeedback(err.message, 'error');
-  }
-});
-
-document.getElementById('btn-logout').addEventListener('click', async () => {
-  phase = 'menu';
-  clearEntities();
-  railwayAudio.updateContinuous(0, false, 0, false, false);
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  currentUser = null;
-  tabLeaseId = '';
-  showScreen(null);
-});
-
-document.getElementById('prof-avatar-file').addEventListener('change', (e) => {
-  readImageFileAsDataUrl(e.target.files?.[0], (dataUrl) => {
-    profileAvatarDraft = dataUrl;
-    document.getElementById('prof-avatar').src = dataUrl;
   });
-});
 
-document.getElementById('btn-save-profile').addEventListener('click', async () => {
-  if (!currentUser) return;
-  const displayName = document.getElementById('prof-display-name').value.trim();
-  const payload = { displayName };
-  if (profileAvatarDraft) payload.avatarData = profileAvatarDraft;
-  try {
-    const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) });
+  document.querySelectorAll('.srv-join').forEach((btn) => {
+    btn.addEventListener('click', () => startRun());
+  });
+
+  document.querySelectorAll('.mc-overlay .mc-btn[data-target]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-target') || 'menu-main';
+      showScreen(target);
+    });
+  });
+
+  byId('set-sound')?.addEventListener('change', async (e) => {
+    if (!currentUser) return;
+    const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ settings: { sound: e.target.checked } }) });
     currentUser = data.user;
-    profileAvatarDraft = '';
-    railwayAudio.playCoinPickup();
-    refreshAllUI();
-    alert('Profil enregistré.');
-  } catch (err) {
-    alert(err.message);
-  }
-});
-
-document.getElementById('btn-shop').addEventListener('click', () => {
-  refreshAllUI();
-  showScreen('menu-shop');
-});
-document.getElementById('btn-leaderboard').addEventListener('click', () => {
-  fetchLeaderboard();
-  showScreen('menu-leaderboard');
-});
-document.getElementById('btn-profile').addEventListener('click', () => {
-  if (currentUser) {
-    document.getElementById('prof-display-name').value = currentUser.displayName || currentUser.username;
-    profileAvatarDraft = '';
-  }
-  refreshAllUI();
-  showScreen('menu-profile');
-});
-document.getElementById('btn-servers').addEventListener('click', () => showScreen('menu-servers'));
-document.getElementById('btn-settings').addEventListener('click', () => showScreen('menu-settings'));
-
-document.querySelectorAll('.lb-tab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.lb-tab').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    activeLeaderboardTab = btn.getAttribute('data-lb') || 'nocoin';
-    renderLeaderboard();
   });
-});
 
-document.querySelectorAll('.srv-join').forEach((btn) => {
-  btn.addEventListener('click', () => startRun());
-});
-
-document.querySelectorAll('.mc-overlay .mc-btn[data-target]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const target = btn.getAttribute('data-target') || 'menu-main';
-    showScreen(target);
+  byId('set-quality')?.addEventListener('change', async (e) => {
+    if (!currentUser) return;
+    const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ settings: { highQuality: e.target.checked } }) });
+    currentUser = data.user;
+    applyQualitySettings();
   });
-});
 
-document.getElementById('set-sound').addEventListener('change', async (e) => {
-  if (!currentUser) return;
-  const data = await api('/api/profile', {
-    method: 'PATCH',
-    body: JSON.stringify({ settings: { sound: e.target.checked } })
+  // Raccourci pratique : touche T pour basculer Auto / Jour / Nuit à tout moment
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 't' || e.key === 'T') {
+      dayCycleMode = dayCycleMode === 'auto' ? 'day' : dayCycleMode === 'day' ? 'night' : 'auto';
+      updateDayNightTheme(elapsedMs / 1000, phase === 'playing');
+    }
   });
-  currentUser = data.user;
-});
+}
 
-document.getElementById('set-quality').addEventListener('change', async (e) => {
-  if (!currentUser) return;
-  const data = await api('/api/profile', {
-    method: 'PATCH',
-    body: JSON.stringify({ settings: { highQuality: e.target.checked } })
-  });
-  currentUser = data.user;
-  applyQualitySettings();
-});
+bindAllUIEvents();
 
 setInterval(async () => {
   if (!currentUser || document.hidden) return;
   try {
-    const data = await api('/api/gold/tick', {
-      method: 'POST',
-      body: JSON.stringify({ leaseId: tabLeaseId })
-    });
+    const data = await api('/api/gold/tick', { method: 'POST', body: JSON.stringify({ leaseId: tabLeaseId }) });
     if (data.leaseId) tabLeaseId = data.leaseId;
     currentUser = data.user;
-    document.getElementById('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
-    hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
-    document.getElementById('menu-gold').textContent = Math.floor(currentUser.gold);
-    document.getElementById('shop-gold').textContent = Math.floor(currentUser.gold);
-    hudGoldEl.textContent = Math.floor(currentUser.gold);
-    document.getElementById('prof-gold').textContent = Math.floor(currentUser.gold);
+    if (byId('top-gold-countdown')) byId('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
+    if (hudGoldTimerEl) hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
+    if (byId('menu-gold')) byId('menu-gold').textContent = Math.floor(currentUser.gold || 0);
+    if (byId('shop-gold')) byId('shop-gold').textContent = Math.floor(currentUser.gold || 0);
+    if (hudGoldEl) hudGoldEl.textContent = Math.floor(currentUser.gold || 0);
+    if (byId('prof-gold')) byId('prof-gold').textContent = Math.floor(currentUser.gold || 0);
   } catch {}
 }, 5000);
 
-const canvas = document.getElementById('game-canvas');
+const canvas = byId('game-canvas');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x070d1b);
-scene.fog = new THREE.FogExp2(0x070d1b, 0.011);
+
+const DAY_SKY = new THREE.Color(0x60a5fa);
+const NIGHT_SKY = new THREE.Color(0x070d1b);
+const DAY_HEMI_SKY = new THREE.Color(0xe0f2fe);
+const NIGHT_HEMI_SKY = new THREE.Color(0xbae6fd);
+const DAY_HEMI_GND = new THREE.Color(0x334155);
+const NIGHT_HEMI_GND = new THREE.Color(0x0f172a);
+const DAY_SUN = new THREE.Color(0xfffbeb);
+const NIGHT_SUN = new THREE.Color(0xcbd5e1);
+
+scene.background = NIGHT_SKY.clone();
+scene.fog = new THREE.FogExp2(NIGHT_SKY.getHex(), 0.0105);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 260);
 camera.position.set(0, 4.6, 9.2);
 camera.lookAt(0, 1.5, -18);
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+const renderer = canvas
+  ? new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  : null;
 
-scene.add(new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 1.3));
+if (renderer) {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+}
+
+const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0x0f172a, 1.3);
+scene.add(hemiLight);
+
 const dirLight = new THREE.DirectionalLight(0xffffff, 1.75);
 dirLight.position.set(10, 18, 12);
 dirLight.shadow.mapSize.set(1024, 1024);
@@ -613,6 +655,47 @@ dirLight.shadow.camera.right = dCam;
 dirLight.shadow.camera.top = dCam;
 dirLight.shadow.camera.bottom = -dCam;
 scene.add(dirLight);
+
+let currentDayFactor = 0; // 0 = Nuit, 1 = Jour plein
+function updateDayNightTheme(runSec, isPlaying) {
+  let targetDayFactor = 0.25;
+  if (dayCycleMode === 'day') {
+    targetDayFactor = 1;
+  } else if (dayCycleMode === 'night') {
+    targetDayFactor = 0;
+  } else if (isPlaying) {
+    // Alternance fluide Jour / Nuit toutes les ~35 secondes en course
+    targetDayFactor = 0.5 + 0.5 * Math.sin((runSec / 35) * Math.PI * 2 - Math.PI / 2);
+  } else {
+    const hour = new Date().getHours();
+    targetDayFactor = hour >= 7 && hour < 19 ? 0.85 : 0.1;
+  }
+
+  currentDayFactor += (targetDayFactor - currentDayFactor) * 0.04;
+
+  const skyCol = NIGHT_SKY.clone().lerp(DAY_SKY, currentDayFactor);
+  scene.background = skyCol;
+  if (scene.fog) {
+    scene.fog.color.copy(skyCol);
+    scene.fog.density = THREE.MathUtils.lerp(0.011, 0.0068, currentDayFactor);
+  }
+
+  hemiLight.color.copy(NIGHT_HEMI_SKY).lerp(DAY_HEMI_SKY, currentDayFactor);
+  hemiLight.groundColor.copy(NIGHT_HEMI_GND).lerp(DAY_HEMI_GND, currentDayFactor);
+  hemiLight.intensity = THREE.MathUtils.lerp(1.25, 1.65, currentDayFactor);
+
+  dirLight.color.copy(NIGHT_SUN).lerp(DAY_SUN, currentDayFactor);
+  dirLight.intensity = THREE.MathUtils.lerp(1.5, 2.2, currentDayFactor);
+  dirLight.position.set(
+    THREE.MathUtils.lerp(-10, 14, currentDayFactor),
+    THREE.MathUtils.lerp(14, 24, currentDayFactor),
+    12
+  );
+
+  if (renderer) {
+    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.12, 1.22, currentDayFactor);
+  }
+}
 
 const world = createRailwayWorld(scene);
 
@@ -642,6 +725,7 @@ async function rebuildPlayerRig() {
 }
 
 function applyQualitySettings() {
+  if (!renderer) return;
   const high = Boolean(currentUser?.settings?.highQuality ?? true);
   renderer.shadowMap.enabled = high;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -659,14 +743,7 @@ function spawnBurst(x, y, z, colorHex = 0xfacc15, count = 8) {
     m.position.set(x, y, z);
     const a = (i / count) * Math.PI * 2;
     scene.add(m);
-    fxParticles.push({
-      mesh: m,
-      vx: Math.cos(a) * 3.2,
-      vy: 2.2 + Math.random() * 2.5,
-      vz: Math.sin(a) * 3.2,
-      life: 0.32,
-      maxLife: 0.32
-    });
+    fxParticles.push({ mesh: m, vx: Math.cos(a) * 3.2, vy: 2.2 + Math.random() * 2.5, vz: Math.sin(a) * 3.2, life: 0.32, maxLife: 0.32 });
   }
 }
 
@@ -765,11 +842,7 @@ function generateWave(sec, runSpeed) {
   const otherLanes = [0, 1, 2].filter((l) => l !== trainLane);
 
   const wagons = 2 + (Math.random() < 0.45 ? 1 : 0);
-  spawnTrain(trainLane, baseZ, 'stationary', runSpeed, wagons, {
-    climbable: true,
-    hasRearRamp: true,
-    hasFrontRamp: true
-  });
+  spawnTrain(trainLane, baseZ, 'stationary', runSpeed, wagons, { climbable: true, hasRearRamp: true, hasFrontRamp: true });
 
   spawnRailCoinLine(otherLanes[0], baseZ + 12, 5, 3.5, 0, 0.86);
 
@@ -862,7 +935,6 @@ function triggerSingleJump() {
   if (phase !== 'playing') return;
   const groundY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
   const onSurface = grounded || playerHolder.position.y <= groundY + 0.18;
-  // Strictement 1 seul saut par contact (pas de double saut en plein air)
   if (!onSurface) return;
 
   vy = 16.0;
@@ -897,22 +969,18 @@ async function endRun(reason) {
   const finalTime = Math.floor(elapsedMs);
   const finalNoCoin = Math.floor(noCoinMs);
 
-  document.getElementById('gameover-reason').textContent = reason;
-  document.getElementById('go-score').textContent = finalScore;
-  document.getElementById('go-time').textContent = formatChrono(finalTime);
-  document.getElementById('go-nocoin').textContent = formatChrono(finalNoCoin);
-  document.getElementById('go-coins').textContent = runCoins;
+  if (byId('gameover-reason')) byId('gameover-reason').textContent = reason;
+  if (byId('go-score')) byId('go-score').textContent = finalScore;
+  if (byId('go-time')) byId('go-time').textContent = formatChrono(finalTime);
+  if (byId('go-nocoin')) byId('go-nocoin').textContent = formatChrono(finalNoCoin);
+  if (byId('go-coins')) byId('go-coins').textContent = runCoins;
   showScreen('menu-gameover');
 
   if (currentUser) {
     try {
       const data = await api('/api/runs/submit', {
         method: 'POST',
-        body: JSON.stringify({
-          score: finalScore,
-          timeMs: finalTime,
-          noCoinMs: finalNoCoin
-        })
+        body: JSON.stringify({ score: finalScore, timeMs: finalTime, noCoinMs: finalNoCoin })
       });
       currentUser = data.user;
       refreshAllUI();
@@ -964,17 +1032,8 @@ window.addEventListener('touchend', (e) => {
   }
 }, { passive: true });
 
-document.getElementById('btn-play').addEventListener('click', startRun);
-document.getElementById('btn-replay').addEventListener('click', startRun);
-document.getElementById('btn-go-menu').addEventListener('click', () => {
-  phase = 'menu';
-  clearEntities();
-  railwayAudio.updateContinuous(0, false, 0, false, false);
-  runnerRig?.setState('run');
-  showScreen('menu-main');
-});
-
 window.addEventListener('resize', () => {
+  if (!renderer) return;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1007,6 +1066,7 @@ function animate(now) {
     const runSpeed = Math.min(52, 29 + sec * 0.42);
     score += runSpeed * dt * 2.5;
 
+    updateDayNightTheme(sec, true);
     world.updateWorld(dt, runSpeed, Boolean(currentUser.settings?.highQuality ?? true));
 
     const targetX = RAIL_LANES[laneIdx];
@@ -1040,9 +1100,9 @@ function animate(now) {
     }
 
     const canJumpNow = grounded || playerHolder.position.y <= supportY + 0.18;
-    hudJumpStateEl.textContent = canJumpNow
-      ? '1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)'
-      : 'EN L’AIR — 0 SAUT RESTANT';
+    if (hudJumpStateEl) {
+      hudJumpStateEl.textContent = canJumpNow ? '1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)' : 'EN L’AIR — 0 SAUT RESTANT';
+    }
 
     const trailColor =
       currentUser.selectedTrail === 'cyan'
@@ -1124,9 +1184,7 @@ function animate(now) {
         Math.abs(obs.mesh.position.x - pX) < obs.hitW + 0.14 &&
         pBot >= obs.roofY - 0.52;
 
-      if (onClimbableTrain) {
-        continue;
-      }
+      if (onClimbableTrain) continue;
 
       const dz = Math.abs(obs.z - pZ);
       const dx = Math.abs(obs.mesh.position.x - pX);
@@ -1141,11 +1199,12 @@ function animate(now) {
       }
     }
 
-    hudScoreEl.textContent = Math.floor(score);
-    hudTimerEl.textContent = formatChrono(elapsedMs);
-    hudNoCoinEl.textContent = formatChrono(noCoinMs);
-    hudRunCoinsEl.textContent = runCoins;
+    if (hudScoreEl) hudScoreEl.textContent = Math.floor(score);
+    if (hudTimerEl) hudTimerEl.textContent = formatChrono(elapsedMs);
+    if (hudNoCoinEl) hudNoCoinEl.textContent = formatChrono(noCoinMs);
+    if (hudRunCoinsEl) hudRunCoinsEl.textContent = runCoins;
   } else {
+    updateDayNightTheme(0, false);
     runnerRig?.setState('run');
     runnerRig?.update(dt, timeSec, 0.85, false);
     world.updateWorld(dt, 14, Boolean(currentUser?.settings?.highQuality ?? true));
@@ -1153,7 +1212,7 @@ function animate(now) {
     camera.lookAt(0, 1.5, -18);
   }
 
-  renderer.render(scene, camera);
+  renderer?.render(scene, camera);
   requestAnimationFrame(animate);
 }
 
@@ -1162,7 +1221,7 @@ function animate(now) {
     const data = await api('/api/me');
     currentUser = data.user;
     tabLeaseId = data.leaseId || '';
-    document.getElementById('prof-display-name').value = currentUser.displayName || currentUser.username;
+    if (byId('prof-display-name')) byId('prof-display-name').value = currentUser.displayName || currentUser.username;
     refreshAllUI();
     showScreen('menu-main');
     fetchLeaderboard();
