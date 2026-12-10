@@ -2,10 +2,6 @@ import * as THREE from 'three';
 
 export const RAIL_LANES = [-3.6, 0, 3.6];
 
-/**
- * Builds the 3-lane railway corridor, sleepers, ballast, station platforms,
- * arches/tunnels, city buildings, billboards, streetlamps, fences, and bridges.
- */
 export function createRailwayWorld(scene) {
   const movingSegments = [];
   const staticProps = [];
@@ -29,7 +25,6 @@ export function createRailwayWorld(scene) {
     roughness: 0.85
   });
 
-  // Base ground & ballast bed
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 260), groundMat);
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, -0.25, -90);
@@ -41,7 +36,6 @@ export function createRailwayWorld(scene) {
   ballast.receiveShadow = true;
   scene.add(ballast);
 
-  // 3 tracks * 2 rails each = 6 continuous rails
   const railGeo = new THREE.BoxGeometry(0.11, 0.16, 240);
   RAIL_LANES.forEach((laneX) => {
     [-0.72, 0.72].forEach((offset) => {
@@ -53,7 +47,6 @@ export function createRailwayWorld(scene) {
     });
   });
 
-  // Scrolling sleepers across all 3 tracks
   const sleeperGeo = new THREE.BoxGeometry(12.2, 0.12, 0.36);
   for (let z = 14; z >= -190; z -= 1.6) {
     const sleeper = new THREE.Mesh(sleeperGeo, sleeperMat);
@@ -63,7 +56,6 @@ export function createRailwayWorld(scene) {
     movingSegments.push({ mesh: sleeper, step: 192, wrapZ: 16 });
   }
 
-  // Urban props: station canopies/platforms, tunnels/arches, buildings, billboards, lamps, fences, bridges
   const buildingMatA = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.7, metalness: 0.2 });
   const buildingMatB = new THREE.MeshStandardMaterial({ color: 0x172033, roughness: 0.65, metalness: 0.25 });
   const windowGlowMat = new THREE.MeshStandardMaterial({
@@ -87,7 +79,6 @@ export function createRailwayWorld(scene) {
 
   for (let z = 8; z >= -185; z -= 24) {
     [-1, 1].forEach((side) => {
-      // Urban building block
       const bHeight = 14 + ((Math.abs(z) * 7 + (side > 0 ? 5 : 0)) % 22);
       const bWidth = 9 + ((Math.abs(z) * 3) % 5);
       const building = new THREE.Mesh(
@@ -100,19 +91,16 @@ export function createRailwayWorld(scene) {
       scene.add(building);
       movingSegments.push({ mesh: building, step: 192, wrapZ: 18 });
 
-      // Lit window strip on building
       const winStrip = new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.1, 9.5), windowGlowMat);
       winStrip.position.set(side * (13 - 0.05), bHeight * 0.55, z);
       scene.add(winStrip);
       movingSegments.push({ mesh: winStrip, step: 192, wrapZ: 18 });
 
-      // Perimeter fence along track edge
       const fence = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.2, 22), fenceMat);
       fence.position.set(side * 7.6, 1.0, z);
       scene.add(fence);
       movingSegments.push({ mesh: fence, step: 192, wrapZ: 18 });
 
-      // Streetlamp
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7.2, 10), lampPostMat);
       pole.position.set(side * 6.8, 3.5, z + 6);
       pole.castShadow = true;
@@ -125,7 +113,6 @@ export function createRailwayWorld(scene) {
       );
     });
 
-    // Overhead bridge / station arch / tunnel frame every 48m
     if (Math.abs(z) % 48 === 8) {
       const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(22, 1.1, 7.5), archMat);
       bridgeDeck.position.set(0, 7.8, z - 12);

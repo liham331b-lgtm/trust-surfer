@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>TRUST SURFER — No-Coin Challenge</title>
+  <title>TRUST SURFER — Block Rail Edition</title>
   <link rel="stylesheet" href="css/style.css" />
   <script type="importmap">
     {
@@ -17,125 +17,316 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
+  <!-- ÉCRAN DE CONNEXION / INSCRIPTION OBLIGATOIRE -->
+  <div id="auth-screen" class="mc-overlay active">
+    <div class="mc-panel auth-card">
+      <div class="mc-brand">
+        <span class="mc-tag">BLOCK RAIL SYSTEM</span>
+        <h1>TRUST<span>SURFER</span></h1>
+        <p>Authentification obligatoire pour sauvegarder profil, GOLD et classements.</p>
+      </div>
+
+      <div class="mc-tabs">
+        <button id="tab-login" class="mc-tab active" type="button">CONNEXION</button>
+        <button id="tab-register" class="mc-tab" type="button">INSCRIPTION</button>
+        <button id="tab-recover" class="mc-tab" type="button">RÉCUPÉRATION</button>
+      </div>
+
+      <p id="auth-feedback" class="mc-feedback hidden"></p>
+
+      <!-- Formulaire Connexion -->
+      <form id="form-login" class="mc-form">
+        <label class="mc-field">
+          <span>Nom d'utilisateur ou Adresse e-mail</span>
+          <input type="text" id="login-identifier" required autocomplete="username" placeholder="ex: AlexSurfer ou alex@mail.fr" />
+        </label>
+        <label class="mc-field">
+          <span>Mot de passe</span>
+          <div class="pw-row">
+            <input type="password" id="login-password" required autocomplete="current-password" placeholder="••••••••" />
+            <button type="button" id="toggle-login-pw" class="mc-btn-mini">👁️</button>
+          </div>
+        </label>
+        <button type="submit" class="mc-btn mc-btn-emerald">SE CONNECTER</button>
+      </form>
+
+      <!-- Formulaire Inscription -->
+      <form id="form-register" class="mc-form hidden">
+        <label class="mc-field">
+          <span>Nom d'utilisateur (3-20 car.)</span>
+          <input type="text" id="reg-username" required pattern="[a-zA-Z0-9_-]{3,20}" placeholder="AlexSurfer" />
+        </label>
+        <label class="mc-field">
+          <span>Adresse e-mail</span>
+          <input type="email" id="reg-email" required placeholder="alex@exemple.fr" />
+        </label>
+        <label class="mc-field">
+          <span>Mot de passe (6 car. min.)</span>
+          <input type="password" id="reg-password" required minlength="6" placeholder="••••••••" />
+        </label>
+        <label class="mc-field">
+          <span>Confirmer le mot de passe</span>
+          <input type="password" id="reg-confirm" required minlength="6" placeholder="••••••••" />
+        </label>
+        <label class="mc-field">
+          <span>Photo de profil (PNG / JPG / WEBP, optionnel)</span>
+          <div class="avatar-picker-row">
+            <img id="reg-avatar-preview" class="mc-avatar sm" alt="Aperçu avatar" />
+            <input type="file" id="reg-avatar-file" accept="image/png,image/jpeg,image/webp" />
+          </div>
+        </label>
+        <button type="submit" class="mc-btn mc-btn-emerald">CRÉER LE COMPTE</button>
+      </form>
+
+      <!-- Formulaire Récupération Mot de Passe -->
+      <form id="form-recover" class="mc-form hidden">
+        <label class="mc-field">
+          <span>Adresse e-mail du compte</span>
+          <input type="email" id="rec-email" required placeholder="alex@exemple.fr" />
+        </label>
+        <label class="mc-field">
+          <span>Nouveau mot de passe (6 car. min.)</span>
+          <input type="password" id="rec-password" required minlength="6" placeholder="••••••••" />
+        </label>
+        <button type="submit" class="mc-btn mc-btn-gold">RÉINITIALISER LE MOT DE PASSE</button>
+      </form>
+    </div>
+  </div>
+
   <!-- HUD EN COURSE -->
   <div id="hud" class="hidden">
     <div class="hud-top">
-      <div class="hud-box">
-        <span class="hud-label">SCORE</span>
-        <span id="hud-score" class="hud-value">0</span>
+      <div class="mc-box">
+        <span class="mc-label">SCORE</span>
+        <span id="hud-score" class="mc-val sky">0</span>
       </div>
-      <div class="hud-box timer-box">
-        <span class="hud-label">CHRONO SURVIE</span>
-        <span id="hud-timer" class="hud-value">00:00.00</span>
+      <div class="mc-box">
+        <span class="mc-label">CHRONO</span>
+        <span id="hud-timer" class="mc-val gold">00:00.00</span>
       </div>
-      <div class="hud-box">
-        <span class="hud-label">DISTANCE</span>
-        <span id="hud-distance" class="hud-value">0 m</span>
+      <div class="mc-box">
+        <span class="mc-label">SANS PIÈCE</span>
+        <span id="hud-nocoin" class="mc-val emerald">00:00.00</span>
+      </div>
+      <div class="mc-box">
+        <span class="mc-label">PIÈCES PARTIE</span>
+        <span id="hud-run-coins" class="mc-val gold">0</span>
+      </div>
+      <div class="mc-box">
+        <span class="mc-label">GOLD</span>
+        <span id="hud-gold" class="mc-val amber">0</span>
       </div>
     </div>
-    <div id="nocoin-warning">⚠️ MODE NO-COIN : ÉVITE TOUTES LES PIÈCES !</div>
-    <div id="shield-badge" class="hidden">🛡️ BOUCLIER ACTIF</div>
+
+    <div id="hud-subbar">
+      <span id="hud-jump-state" class="mc-pill">1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)</span>
+      <span id="hud-gold-timer" class="mc-pill gold-pill">+1 GOLD dans 30s</span>
+    </div>
+
+    <div class="controls-hint">
+      <span>← / → : Voie</span>
+      <span>↑ / Espace : Saut unique</span>
+      <span>↓ / S : Glissade</span>
+    </div>
   </div>
 
   <!-- MENU PRINCIPAL -->
-  <div id="menu-main" class="overlay active">
-    <div class="top-bar">
-      <div class="stat-pill">🏆 RECORD : <span id="menu-best-score">0</span></div>
-      <div class="stat-pill">⏱️ MEILLEUR TEMPS : <span id="menu-best-time">00:00.00</span></div>
-      <div class="stat-pill coin-pill" id="coin-counter-box">🪙 <span id="menu-coins">0</span></div>
+  <div id="menu-main" class="mc-overlay hidden">
+    <div class="mc-topbar">
+      <div class="mc-player-chip" id="top-profile-chip">
+        <img id="top-avatar" class="mc-avatar sm" alt="Avatar" />
+        <div>
+          <strong id="top-username">Joueur</strong>
+          <small id="top-gold-countdown">+1 GOLD dans 30s</small>
+        </div>
+      </div>
+
+      <div class="mc-stat-chip gold">
+        <span>GOLD</span>
+        <strong id="menu-gold">0</strong>
+      </div>
+      <div class="mc-stat-chip coin">
+        <span>PIÈCES</span>
+        <strong id="menu-coins">0</strong>
+      </div>
+      <button id="btn-logout" class="mc-btn mc-btn-danger sm" type="button">DÉCONNEXION</button>
     </div>
 
-    <div class="hero-center">
-      <div class="badge-mode">NO-COIN EDITION</div>
-      <h1 class="game-logo">TRUST<span>SURFER</span></h1>
-      <p class="subtitle">Cours sur les rails. Esquive les trains et les obstacles. Ne touche aucune pièce.</p>
+    <div class="mc-hero">
+      <div class="mc-server-badge">● SERVEUR ACTIF — VOIES &amp; TOITS CUBIQUES</div>
+      <h1 class="mc-title">TRUST<span>SURFER</span></h1>
+      <p class="mc-sub">Saut unique sur rails, rampes et toits. Zéro pièce sur les toits, 1 GOLD toutes les 30s.</p>
 
-      <div class="menu-buttons">
-        <button id="btn-play" class="btn btn-primary">▶ JOUER</button>
-        <button id="btn-shop" class="btn btn-secondary">🛒 BOUTIQUE</button>
-        <button id="btn-characters" class="btn btn-secondary">🏃 PERSONNAGES</button>
-        <button id="btn-settings" class="btn btn-secondary">⚙️ PARAMÈTRES</button>
+      <div class="mc-menu-grid">
+        <button id="btn-play" class="mc-btn mc-btn-emerald large" type="button">▶ JOUER</button>
+        <button id="btn-shop" class="mc-btn mc-btn-gold" type="button">🛒 BOUTIQUE (GOLD)</button>
+        <button id="btn-leaderboard" class="mc-btn mc-btn-slate" type="button">🏆 CLASSEMENT</button>
+        <button id="btn-profile" class="mc-btn mc-btn-slate" type="button">👤 PROFIL</button>
+        <button id="btn-servers" class="mc-btn mc-btn-slate" type="button">🖥️ SERVEURS</button>
+        <button id="btn-settings" class="mc-btn mc-btn-slate" type="button">⚙️ PARAMÈTRES</button>
       </div>
     </div>
   </div>
 
-  <!-- BOUTIQUE AMÉLIORATIONS -->
-  <div id="menu-shop" class="overlay hidden">
-    <div class="panel">
-      <div class="panel-header">
-        <h2>🛒 BOUTIQUE & AMÉLIORATIONS</h2>
-        <div class="stat-pill coin-pill">🪙 <span id="shop-coins">0</span></div>
+  <!-- BOUTIQUE EN GOLD -->
+  <div id="menu-shop" class="mc-overlay hidden">
+    <div class="mc-panel wide">
+      <div class="mc-panel-head">
+        <h2>🛒 BOUTIQUE OFFICIELLE</h2>
+        <div class="mc-stat-chip gold"><span>GOLD</span><strong id="shop-gold">0</strong></div>
       </div>
-      <div id="shop-items" class="grid-list"></div>
-      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+
+      <h3 class="mc-sec-title">PERSONNAGES CUBIQUES</h3>
+      <div id="shop-characters" class="mc-cards"></div>
+
+      <h3 class="mc-sec-title">SILLAGES &amp; COSMÉTIQUES</h3>
+      <div id="shop-cosmetics" class="mc-cards"></div>
+
+      <button class="mc-btn mc-btn-slate full mt16" data-target="menu-main" type="button">← RETOUR AU MENU</button>
     </div>
   </div>
 
-  <!-- PERSONNAGES -->
-  <div id="menu-characters" class="overlay hidden">
-    <div class="panel">
-      <div class="panel-header">
-        <h2>🏃 PERSONNAGES</h2>
-        <div class="stat-pill coin-pill">🪙 <span id="char-coins">0</span></div>
+  <!-- CLASSEMENT MONDIAL -->
+  <div id="menu-leaderboard" class="mc-overlay hidden">
+    <div class="mc-panel wide">
+      <div class="mc-panel-head">
+        <h2>🏆 CLASSEMENT MONDIAL</h2>
+        <div class="mc-tabs compact">
+          <button class="mc-tab active lb-tab" data-lb="nocoin" type="button">SANS PIÈCE</button>
+          <button class="mc-tab lb-tab" data-lb="score" type="button">MEILLEURS SCORES</button>
+          <button class="mc-tab lb-tab" data-lb="time" type="button">MEILLEURS TEMPS</button>
+        </div>
       </div>
-      <div id="character-items" class="grid-list"></div>
-      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+
+      <div id="leaderboard-list" class="lb-list"></div>
+      <button class="mc-btn mc-btn-slate full mt16" data-target="menu-main" type="button">← RETOUR AU MENU</button>
+    </div>
+  </div>
+
+  <!-- PROFIL JOUEUR -->
+  <div id="menu-profile" class="mc-overlay hidden">
+    <div class="mc-panel wide">
+      <div class="mc-panel-head">
+        <h2>👤 PROFIL DU JOUEUR</h2>
+        <span id="prof-username-tag" class="mc-pill">@joueur</span>
+      </div>
+
+      <div class="profile-top">
+        <img id="prof-avatar" class="mc-avatar lg" alt="Photo de profil" />
+        <div class="profile-edit">
+          <label class="mc-field">
+            <span>Nom d'affichage</span>
+            <input type="text" id="prof-display-name" maxlength="22" />
+          </label>
+          <label class="mc-field">
+            <span>Nouvelle photo de profil</span>
+            <input type="file" id="prof-avatar-file" accept="image/png,image/jpeg,image/webp" />
+          </label>
+          <button id="btn-save-profile" class="mc-btn mc-btn-emerald" type="button">ENREGISTRER LE PROFIL</button>
+        </div>
+      </div>
+
+      <div class="mc-stats-grid mt16">
+        <div class="mc-stat-box"><span>SOLDE GOLD</span><strong id="prof-gold">0</strong></div>
+        <div class="mc-stat-box"><span>MEILLEUR TEMPS</span><strong id="prof-best-time">00:00.00</strong></div>
+        <div class="mc-stat-box"><span>RECORD SANS PIÈCE</span><strong id="prof-best-nocoin">00:00.00</strong></div>
+        <div class="mc-stat-box"><span>PARTIES JOUÉES</span><strong id="prof-runs">0</strong></div>
+        <div class="mc-stat-box full"><span>RECORD SCORE</span><strong id="prof-best-score">0</strong></div>
+      </div>
+
+      <h3 class="mc-sec-title mt16">PERSONNAGES POSSÉDÉS</h3>
+      <div id="prof-owned-chars" class="mc-badges-row"></div>
+
+      <button class="mc-btn mc-btn-slate full mt16" data-target="menu-main" type="button">← RETOUR AU MENU</button>
+    </div>
+  </div>
+
+  <!-- SERVEURS -->
+  <div id="menu-servers" class="mc-overlay hidden">
+    <div class="mc-panel wide">
+      <div class="mc-panel-head">
+        <h2>🖥️ LISTE DES SERVEURS</h2>
+        <span class="mc-pill">MODE ACTUEL : SOLO AUTORITATIF</span>
+      </div>
+      <p class="mc-muted">
+        Architecture prête pour des instances dédiées. Le mode solo et les classements/GOLD sont actifs ; aucun joueur fictif n'est affiché.
+      </p>
+
+      <div class="server-list mt12">
+        <div class="server-card">
+          <div class="server-info">
+            <strong>[EU-WEST] TRUST SURFER — GARE &amp; TOITS</strong>
+            <p>Voies urbaines, rampes métalliques, saut unique et pièces sur les rails.</p>
+          </div>
+          <div class="server-meta">
+            <span class="status online">● EN LIGNE • 0/1 (SOLO)</span>
+            <button class="mc-btn mc-btn-emerald sm srv-join" type="button">REJOINDRE</button>
+          </div>
+        </div>
+
+        <div class="server-card">
+          <div class="server-info">
+            <strong>[EU-WEST] TRUST SURFER — NO-COIN CHRONO</strong>
+            <p>Entraînement intensif sur la série sans collecte de pièce.</p>
+          </div>
+          <div class="server-meta">
+            <span class="status online">● EN LIGNE • 0/1 (SOLO)</span>
+            <button class="mc-btn mc-btn-gold sm srv-join" type="button">REJOINDRE</button>
+          </div>
+        </div>
+
+        <div class="server-card">
+          <div class="server-info">
+            <strong>[MULTIJOUEUR] ARÈNE VOIES PARTAGÉES</strong>
+            <p>Synchronisation temps réel des coureurs non encore déployée sur ce nœud.</p>
+          </div>
+          <div class="server-meta">
+            <span class="status offline">○ NON DÉPLOYÉ</span>
+            <button class="mc-btn mc-btn-slate sm" disabled type="button">INDISPONIBLE</button>
+          </div>
+        </div>
+      </div>
+
+      <button class="mc-btn mc-btn-slate full mt16" data-target="menu-main" type="button">← RETOUR AU MENU</button>
     </div>
   </div>
 
   <!-- PARAMÈTRES -->
-  <div id="menu-settings" class="overlay hidden">
-    <div class="panel">
-      <div class="panel-header">
+  <div id="menu-settings" class="mc-overlay hidden">
+    <div class="mc-panel">
+      <div class="mc-panel-head">
         <h2>⚙️ PARAMÈTRES</h2>
       </div>
-      <div class="settings-list">
-        <label class="setting-row">
-          <span>Effets sonores (Audio Web)</span>
+      <div class="mc-form">
+        <label class="mc-toggle">
+          <span>Sons &amp; ambiance ferroviaire</span>
           <input type="checkbox" id="set-sound" checked />
         </label>
-        <label class="setting-row">
-          <span>Qualité graphique élevée (Ombres & Lumières)</span>
+        <label class="mc-toggle">
+          <span>Ombres &amp; particules haute qualité</span>
           <input type="checkbox" id="set-quality" checked />
         </label>
-        <button id="btn-reset-save" class="btn btn-danger">🗑️ RÉINITIALISER LA SAUVEGARDE</button>
       </div>
-      <button class="btn btn-back" data-target="menu-main">← RETOUR AU MENU</button>
+      <button class="mc-btn mc-btn-slate full mt16" data-target="menu-main" type="button">← RETOUR AU MENU</button>
     </div>
   </div>
 
   <!-- GAME OVER -->
-  <div id="menu-gameover" class="overlay hidden">
-    <div class="panel gameover-panel">
-      <h2 class="gameover-title">GAME OVER</h2>
-      <p id="gameover-reason" class="gameover-reason">Collision détectée !</p>
+  <div id="menu-gameover" class="mc-overlay hidden">
+    <div class="mc-panel gameover-box">
+      <h2 class="gameover-title">FIN DE COURSE</h2>
+      <p id="gameover-reason" class="gameover-reason">Collision !</p>
 
-      <div class="stats-grid">
-        <div class="stat-card">
-          <span>SCORE</span>
-          <strong id="go-score">0</strong>
-        </div>
-        <div class="stat-card">
-          <span>TEMPS SURVÉCU</span>
-          <strong id="go-time">00:00.00</strong>
-        </div>
-        <div class="stat-card">
-          <span>DISTANCE</span>
-          <strong id="go-distance">0 m</strong>
-        </div>
-        <div class="stat-card">
-          <span>PRIME DE SURVIE</span>
-          <strong id="go-reward">+0 🪙</strong>
-        </div>
-        <div class="stat-card full">
-          <span>MEILLEUR SCORE</span>
-          <strong id="go-best">0</strong>
-        </div>
+      <div class="mc-stats-grid mt12">
+        <div class="mc-stat-box"><span>SCORE</span><strong id="go-score">0</strong></div>
+        <div class="mc-stat-box"><span>TEMPS</span><strong id="go-time">00:00.00</strong></div>
+        <div class="mc-stat-box"><span>SANS PIÈCE</span><strong id="go-nocoin">00:00.00</strong></div>
+        <div class="mc-stat-box"><span>PIÈCES</span><strong id="go-coins">0</strong></div>
       </div>
 
-      <div class="menu-buttons">
-        <button id="btn-replay" class="btn btn-primary">↻ REJOUER</button>
-        <button id="btn-go-menu" class="btn btn-secondary">🏠 MENU PRINCIPAL</button>
+      <div class="mc-menu-grid mt16">
+        <button id="btn-replay" class="mc-btn mc-btn-emerald" type="button">↻ REJOUER</button>
+        <button id="btn-go-menu" class="mc-btn mc-btn-slate" type="button">🏠 MENU PRINCIPAL</button>
       </div>
     </div>
   </div>

@@ -43,7 +43,6 @@ export class RailwayAudio {
   _setupContinuousRailAndZone() {
     const noiseBuf = this._createNoiseBuffer(2);
 
-    // Rail clatter bed
     const railSrc = this.ctx.createBufferSource();
     railSrc.buffer = noiseBuf;
     railSrc.loop = true;
@@ -61,7 +60,6 @@ export class RailwayAudio {
     this.railNoiseGain.connect(this.masterGain);
     railSrc.start();
 
-    // Zone ambience bed (tunnel reverb-like resonance vs station vs open track)
     const ambSrc = this.ctx.createBufferSource();
     ambSrc.buffer = noiseBuf;
     ambSrc.loop = true;
@@ -139,7 +137,6 @@ export class RailwayAudio {
     }
   }
 
-  // "CHOUUU CHOUUU" train horn
   playChouChou() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -228,7 +225,6 @@ export class RailwayAudio {
     osc.stop(now + 0.22);
   }
 
-  // Fast "WHOOSH" on takeoff
   playJump() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -254,7 +250,6 @@ export class RailwayAudio {
     src.stop(now + dur + 0.02);
   }
 
-  // Soft "BOUM" landing thud
   playLand(onTrain = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -274,7 +269,6 @@ export class RailwayAudio {
     osc.stop(now + 0.14);
   }
 
-  // "SWOOOCH" friction slide
   playSlide() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -300,7 +294,6 @@ export class RailwayAudio {
     src.stop(now + dur + 0.02);
   }
 
-  // Snappy lane-switch tick
   playLaneSwitch() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -320,7 +313,6 @@ export class RailwayAudio {
     osc.stop(now + 0.055);
   }
 
-  // Bright metallic "TING!"
   playCoinPickup() {
     const ctx = this.ensureContext();
     if (!ctx) return;

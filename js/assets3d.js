@@ -20,42 +20,53 @@ export async function tryLoadGLB(url) {
   }
 }
 
-function createFabricTexture(baseHex, stripeHex) {
+export const BLOCK_CHARACTERS = [
+  { id: 'cyber', name: 'Cyber Surfer', price: 0, body: 0x0ea5e9, accent: 0xf97316, hair: 0x0f172a, shoe: 0xf8fafc, cssGrad: 'linear-gradient(135deg,#0ea5e9,#f97316)' },
+  { id: 'volt', name: 'Volt Block', price: 120, body: 0xeab308, accent: 0x06b6d4, hair: 0x1e293b, shoe: 0x22d3ee, cssGrad: 'linear-gradient(135deg,#eab308,#06b6d4)' },
+  { id: 'phantom', name: 'Phantom Vox', price: 240, body: 0x9333ea, accent: 0xf43f5e, hair: 0x090d16, shoe: 0xf43f5e, cssGrad: 'linear-gradient(135deg,#9333ea,#f43f5e)' },
+  { id: 'blaze', name: 'Blaze Striker', price: 380, body: 0xdc2626, accent: 0xfacc15, hair: 0x1c1917, shoe: 0xfacc15, cssGrad: 'linear-gradient(135deg,#dc2626,#facc15)' }
+];
+
+export const COSMETIC_ITEMS = [
+  { id: 'skin_cyber_classic', name: 'Pack Basique', price: 0, trail: 'none', colorHex: '#475569' },
+  { id: 'trail_cyan', name: 'Sillage Cyan', price: 90, trail: 'cyan', colorHex: '#38bdf8' },
+  { id: 'trail_gold', name: 'Sillage Or', price: 160, trail: 'gold', colorHex: '#facc15' },
+  { id: 'trail_crimson', name: 'Sillage Rubis', price: 220, trail: 'crimson', colorHex: '#f43f5e' }
+];
+
+function createPixelBlockTexture(baseHex, accentHex, mode = 'torso') {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = 64;
+  c.height = 64;
   const ctx = c.getContext('2d');
   ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, 64, 64);
 
-  // Subtle weave / seam lines
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 128; i += 8) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 128);
-    ctx.stroke();
+  // Subtle voxel pixel grid & bevels
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  for (let y = 0; y < 64; y += 8) {
+    for (let x = 0; x < 64; x += 8) {
+      if ((x + y) % 16 === 0) ctx.fillRect(x, y, 8, 8);
+    }
   }
 
-  ctx.fillStyle = stripeHex;
-  ctx.fillRect(0, 56, 128, 16);
+  ctx.fillStyle = accentHex;
+  if (mode === 'torso') {
+    ctx.fillRect(0, 26, 64, 12);
+    ctx.fillRect(28, 0, 8, 64);
+  } else if (mode === 'leg') {
+    ctx.fillRect(0, 46, 64, 10);
+  }
 
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
-function makeLimb(radiusTop, radiusBottom, length, material, radialSegs = 18) {
-  const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, length, radialSegs);
-  return new THREE.Mesh(geo, material);
-}
-
 /**
- * Detailed humanoid character with sculpted face, hair, shoulders, jacket,
- * arms/hands, legs/knees/sneakers, and responsive AnimationMixer clips.
+ * Stylized blocky humanoid character with prominent animated legs, knees, arms & torso.
  */
 export function createHumanoidRunner(charConfig, externalGltf = null) {
   if (externalGltf && externalGltf.scene) {
@@ -63,30 +74,15 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     const model = externalGltf.scene.clone(true);
     root.add(model);
     const mixer = new THREE.AnimationMixer(model);
-    const actions = {};
-    if (Array.isArray(externalGltf.animations) && externalGltf.animations.length > 0) {
-      externalGltf.animations.forEach((clip, idx) => {
-        const key = idx === 0 ? 'run' : clip.name.toLowerCase();
-        const act = mixer.clipAction(clip);
-        act.play();
-        actions[key] = act;
-      });
-    }
     return {
       root,
       mixer,
-      setState(stateName) {
-        if (actions[stateName]) {
-          Object.values(actions).forEach((a) => (a.weight = 0));
-          actions[stateName].weight = 1;
-        }
-      },
+      setState() {},
       triggerImpulse() {},
-      update(dt, timeSec, speedFactor, hasShield, isCrouching) {
+      update(dt, timeSec, speedFactor, isCrouching) {
         mixer.update(dt * speedFactor);
         model.scale.y = isCrouching ? 0.56 : 1.0;
-      },
-      applyTheme() {}
+      }
     };
   }
 
@@ -94,218 +90,124 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   const rig = new THREE.Group();
   root.add(rig);
 
-  const hexColor = '#' + charConfig.color.toString(16).padStart(6, '0');
-  const hexAccent = '#' + charConfig.accent.toString(16).padStart(6, '0');
-  const jacketTex = createFabricTexture(hexColor, hexAccent);
-  const pantsTex = createFabricTexture('#1e293b', '#334155');
+  const bodyHex = '#' + charConfig.body.toString(16).padStart(6, '0');
+  const accHex = '#' + charConfig.accent.toString(16).padStart(6, '0');
 
-  const jacketMat = new THREE.MeshStandardMaterial({
-    map: jacketTex,
-    roughness: 0.42,
-    metalness: 0.16
-  });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: charConfig.accent,
-    roughness: 0.3,
-    metalness: 0.35
-  });
-  const pantsMat = new THREE.MeshStandardMaterial({
-    map: pantsTex,
-    roughness: 0.62,
-    metalness: 0.08
-  });
-  const skinMat = new THREE.MeshStandardMaterial({
-    color: 0xf2c39d,
-    roughness: 0.52
-  });
-  const hairMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.56,
-    metalness: 0.1
-  });
-  const shoeMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    roughness: 0.34
-  });
-  const soleMat = new THREE.MeshStandardMaterial({
-    color: charConfig.accent,
-    roughness: 0.38,
-    metalness: 0.25
-  });
+  const torsoTex = createPixelBlockTexture(bodyHex, accHex, 'torso');
+  const legTex = createPixelBlockTexture('#1e293b', accHex, 'leg');
 
-  // Hips / Pelvis
+  const bodyMat = new THREE.MeshStandardMaterial({ map: torsoTex, roughness: 0.45, metalness: 0.15 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: charConfig.accent, roughness: 0.35, metalness: 0.3 });
+  const legMat = new THREE.MeshStandardMaterial({ map: legTex, roughness: 0.55, metalness: 0.1 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf3c69f, roughness: 0.55 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: charConfig.hair, roughness: 0.6, metalness: 0.12 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: charConfig.shoe, roughness: 0.35 });
+  const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+  const pupilMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
+
   const hipsPivot = new THREE.Group();
-  hipsPivot.position.set(0, 0.96, 0);
+  hipsPivot.position.set(0, 0.92, 0);
   rig.add(hipsPivot);
 
-  const pelvis = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.14, 10, 18), pantsMat);
-  pelvis.rotation.z = Math.PI / 2;
-  pelvis.scale.set(1.05, 1, 0.78);
-  hipsPivot.add(pelvis);
+  const pelvisBlock = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.34), legMat);
+  hipsPivot.add(pelvisBlock);
 
-  // Torso & Shoulders
   const chestPivot = new THREE.Group();
-  chestPivot.position.set(0, 0.08, 0);
+  chestPivot.position.set(0, 0.1, 0);
   hipsPivot.add(chestPivot);
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 12, 22), jacketMat);
-  torso.position.set(0, 0.28, 0);
-  torso.scale.set(1.16, 1, 0.76);
-  chestPivot.add(torso);
+  const torsoBlock = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.68, 0.36), bodyMat);
+  torsoBlock.position.set(0, 0.34, 0);
+  chestPivot.add(torsoBlock);
 
-  const shoulderBar = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.44, 8, 16), jacketMat);
-  shoulderBar.rotation.z = Math.PI / 2;
-  shoulderBar.position.set(0, 0.49, 0);
-  shoulderBar.scale.set(1, 1, 0.82);
-  chestPivot.add(shoulderBar);
+  // Backpack accessory
+  const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.2), accentMat);
+  backpack.position.set(0, 0.38, -0.26);
+  chestPivot.add(backpack);
 
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.035, 10, 20), trimMat);
-  collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.58, 0.01);
-  chestPivot.add(collar);
-
-  // Neck & Head with face details
-  const neck = makeLimb(0.082, 0.095, 0.14, skinMat, 16);
-  neck.position.set(0, 0.58, 0.01);
-  chestPivot.add(neck);
-
+  // Blocky Head + eyes + hair cap
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.66, 0.02);
+  headPivot.position.set(0, 0.7, 0);
   chestPivot.add(headPivot);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 22, 22), skinMat);
-  head.position.set(0, 0.19, 0.02);
-  head.scale.set(0.92, 1.06, 1.02);
-  headPivot.add(head);
+  const headBlock = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.54, 0.54), skinMat);
+  headBlock.position.set(0, 0.27, 0);
+  headPivot.add(headBlock);
 
-  // Ears
-  const earGeo = new THREE.SphereGeometry(0.042, 10, 10);
-  const leftEar = new THREE.Mesh(earGeo, skinMat);
-  leftEar.position.set(-0.18, 0.19, 0.015);
-  leftEar.scale.set(0.55, 1.1, 0.8);
-  const rightEar = new THREE.Mesh(earGeo, skinMat);
-  rightEar.position.set(0.18, 0.19, 0.015);
-  rightEar.scale.set(0.55, 1.1, 0.8);
-  headPivot.add(leftEar, rightEar);
+  const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.18, 0.58), hairMat);
+  hairTop.position.set(0, 0.52, -0.01);
+  const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.44, 0.14), hairMat);
+  hairBack.position.set(0, 0.31, -0.23);
+  headPivot.add(hairTop, hairBack);
 
-  // Styled hair cap + front fringe
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.205, 22, 18, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-  hair.position.set(0, 0.215, 0.005);
-  hair.rotation.x = -0.2;
-  hair.scale.set(0.96, 1.06, 1.06);
-  headPivot.add(hair);
+  const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), eyeWhiteMat);
+  eyeL.position.set(-0.13, 0.28, 0.275);
+  const pupilL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.08, 0.05), pupilMat);
+  pupilL.position.set(-0.115, 0.28, 0.28);
 
-  const fringe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.12), hairMat);
-  fringe.position.set(0.02, 0.31, 0.175);
-  fringe.rotation.x = 0.25;
-  headPivot.add(fringe);
+  const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), eyeWhiteMat);
+  eyeR.position.set(0.13, 0.28, 0.275);
+  const pupilR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.08, 0.05), pupilMat);
+  pupilR.position.set(0.115, 0.28, 0.28);
+  headPivot.add(eyeL, pupilL, eyeR, pupilR);
 
-  // Eyes, eyebrows & nose
-  const eyeGeo = new THREE.SphereGeometry(0.024, 12, 12);
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18 });
-  const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
-  leftEye.position.set(-0.064, 0.195, 0.188);
-  const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rightEye.position.set(0.064, 0.195, 0.188);
-
-  const browGeo = new THREE.BoxGeometry(0.065, 0.02, 0.03);
-  const leftBrow = new THREE.Mesh(browGeo, hairMat);
-  leftBrow.position.set(-0.064, 0.232, 0.186);
-  const rightBrow = new THREE.Mesh(browGeo, hairMat);
-  rightBrow.position.set(0.064, 0.232, 0.186);
-
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.065, 10), skinMat);
-  nose.rotation.x = Math.PI / 2.3;
-  nose.position.set(0, 0.175, 0.205);
-
-  headPivot.add(leftEye, rightEye, leftBrow, rightBrow, nose);
-
-  // Arms & Hands
-  function buildArm(sideSign) {
+  // Arms & hands
+  function buildBlockArm(side) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(sideSign * 0.3, 0.48, 0);
+    shoulder.position.set(side * 0.43, 0.6, 0);
     chestPivot.add(shoulder);
 
-    const upperArm = makeLimb(0.076, 0.066, 0.28, jacketMat, 16);
-    upperArm.position.set(0, -0.14, 0);
-    shoulder.add(upperArm);
-
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.05, 16), trimMat);
-    cuff.position.set(0, -0.26, 0);
-    shoulder.add(cuff);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.32, 0.24), bodyMat);
+    upper.position.set(0, -0.15, 0);
+    shoulder.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.28, 0);
+    elbow.position.set(0, -0.3, 0);
     shoulder.add(elbow);
 
-    const forearm = makeLimb(0.062, 0.052, 0.26, skinMat, 16);
-    forearm.position.set(0, -0.13, 0);
+    const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.28, 0.22), skinMat);
+    forearm.position.set(0, -0.14, 0);
     elbow.add(forearm);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 14, 14), skinMat);
-    hand.position.set(0, -0.27, 0.01);
-    hand.scale.set(0.85, 1.12, 0.96);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.2), accentMat);
+    hand.position.set(0, -0.3, 0.02);
     elbow.add(hand);
 
     return { shoulder, elbow };
   }
 
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
+  const leftArm = buildBlockArm(-1);
+  const rightArm = buildBlockArm(1);
 
-  // Legs, Knees & Sneakers
-  function buildLeg(sideSign) {
+  // Legs with upper leg, knee hinge, lower leg & blocky sneakers for strong run cycle
+  function buildBlockLeg(side) {
     const hip = new THREE.Group();
-    hip.position.set(sideSign * 0.125, -0.04, 0);
+    hip.position.set(side * 0.16, -0.06, 0);
     hipsPivot.add(hip);
 
-    const thigh = makeLimb(0.106, 0.086, 0.42, pantsMat, 18);
-    thigh.position.set(0, -0.21, 0);
+    const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.4, 0.26), legMat);
+    thigh.position.set(0, -0.2, 0);
     hip.add(thigh);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.42, 0);
+    knee.position.set(0, -0.4, 0);
     hip.add(knee);
 
-    const shin = makeLimb(0.082, 0.064, 0.4, pantsMat, 18);
-    shin.position.set(0, -0.2, 0);
+    const shin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.38, 0.24), legMat);
+    shin.position.set(0, -0.19, 0);
     knee.add(shin);
 
-    const shoeGroup = new THREE.Group();
-    shoeGroup.position.set(0, -0.42, 0.05);
-    knee.add(shoeGroup);
-
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.048, 0.32), soleMat);
-    sole.position.set(0, -0.04, 0.03);
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.16, 10, 16), shoeMat);
-    upper.rotation.x = Math.PI / 2;
-    upper.position.set(0, 0.006, 0.03);
-    upper.scale.set(1.06, 1, 0.72);
-    const laceBand = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, 0.12), trimMat);
-    laceBand.position.set(0, 0.052, 0.05);
-
-    shoeGroup.add(sole, upper, laceBand);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.38), shoeMat);
+    shoe.position.set(0, -0.41, 0.06);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.4), accentMat);
+    sole.position.set(0, -0.47, 0.06);
+    knee.add(shoe, sole);
 
     return { hip, knee };
   }
 
-  const leftLeg = buildLeg(-1);
-  const rightLeg = buildLeg(1);
-
-  const shieldMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(1.18, 22, 22),
-    new THREE.MeshStandardMaterial({
-      color: 0x34d399,
-      emissive: 0x059669,
-      emissiveIntensity: 0.45,
-      transparent: true,
-      opacity: 0.25,
-      wireframe: true
-    })
-  );
-  shieldMesh.position.set(0, 1.05, 0);
-  shieldMesh.visible = false;
-  root.add(shieldMesh);
+  const leftLeg = buildBlockLeg(-1);
+  const rightLeg = buildBlockLeg(1);
 
   root.traverse((obj) => {
     if (obj.isMesh) {
@@ -314,104 +216,21 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     }
   });
 
-  const mixer = new THREE.AnimationMixer(rig);
-
-  function makeRunClip() {
-    const times = [0, 0.14, 0.28, 0.42, 0.56];
-    return new THREE.AnimationClip('run', 0.56, [
-      new THREE.NumberKeyframeTrack('.position[y]', times, [0.96, 1.045, 0.95, 1.045, 0.96]),
-      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [0.16, 0.24, 0.16, 0.24, 0.16]),
-      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-0.95, -0.1, 0.92, 0.22, -0.95]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [0.92, 0.22, -0.95, -0.1, 0.92]),
-      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.2, -1.25, -0.15, -0.55, -0.2]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-0.15, -0.55, -0.2, -1.25, -0.15]),
-      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [0.82, 0.1, -0.78, -0.15, 0.82]),
-      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [-0.78, -0.15, 0.82, 0.1, -0.78]),
-      new THREE.NumberKeyframeTrack(`${leftArm.elbow.name}.rotation[x]`, times, [-0.92, -1.12, -0.55, -0.95, -0.92]),
-      new THREE.NumberKeyframeTrack(`${rightArm.elbow.name}.rotation[x]`, times, [-0.55, -0.95, -0.92, -1.12, -0.55])
-    ]);
-  }
-
-  function makeJumpClip() {
-    const times = [0, 0.18, 0.42];
-    return new THREE.AnimationClip('jump', 0.42, [
-      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-0.55, -1.08, -0.45]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [0.45, 0.22, 0.35]),
-      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.65, -1.18, -0.5]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-0.35, -0.82, -0.4]),
-      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [-0.45, -1.32, -0.55]),
-      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [-0.45, -1.32, -0.55])
-    ]);
-  }
-
-  function makeSlideClip() {
-    const times = [0, 0.14];
-    return new THREE.AnimationClip('slide', 0.14, [
-      new THREE.NumberKeyframeTrack('.position[y]', times, [0.4, 0.34]),
-      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [-0.62, -0.72]),
-      new THREE.NumberKeyframeTrack(`${leftLeg.hip.name}.rotation[x]`, times, [-1.42, -1.5]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.hip.name}.rotation[x]`, times, [-0.35, -0.45]),
-      new THREE.NumberKeyframeTrack(`${leftLeg.knee.name}.rotation[x]`, times, [-0.12, -0.08]),
-      new THREE.NumberKeyframeTrack(`${rightLeg.knee.name}.rotation[x]`, times, [-1.2, -1.3])
-    ]);
-  }
-
-  function makeCrashClip() {
-    const times = [0, 0.22];
-    return new THREE.AnimationClip('crash', 0.22, [
-      new THREE.NumberKeyframeTrack(`${chestPivot.name}.rotation[x]`, times, [0.1, -0.95]),
-      new THREE.NumberKeyframeTrack(`${leftArm.shoulder.name}.rotation[x]`, times, [0, -1.4]),
-      new THREE.NumberKeyframeTrack(`${rightArm.shoulder.name}.rotation[x]`, times, [0, -1.4])
-    ]);
-  }
-
-  const runAction = mixer.clipAction(makeRunClip());
-  const jumpAction = mixer.clipAction(makeJumpClip());
-  const slideAction = mixer.clipAction(makeSlideClip());
-  const crashAction = mixer.clipAction(makeCrashClip());
-
-  jumpAction.setLoop(THREE.LoopOnce, 1);
-  jumpAction.clampWhenFinished = true;
-  slideAction.setLoop(THREE.LoopOnce, 1);
-  slideAction.clampWhenFinished = true;
-  crashAction.setLoop(THREE.LoopOnce, 1);
-  crashAction.clampWhenFinished = true;
-
-  let activeState = 'run';
+  let state = 'run';
+  let runPhase = 0;
   let impulseTimer = 0;
-  let impulseStrength = 0.14;
-  runAction.play();
+  let impulseStrength = 0.15;
 
   function setState(nextState) {
-    if (activeState === nextState) return;
-    activeState = nextState;
-    runAction.stop();
-    jumpAction.stop();
-    slideAction.stop();
-    crashAction.stop();
-
-    if (nextState === 'jump') {
-      jumpAction.reset().play();
-    } else if (nextState === 'slide') {
-      slideAction.reset().play();
-    } else if (nextState === 'crash') {
-      crashAction.reset().play();
-    } else {
-      runAction.reset().play();
-    }
+    state = nextState;
   }
 
-  function triggerImpulse(strength = 0.14) {
+  function triggerImpulse(strength = 0.15) {
     impulseTimer = 0.16;
     impulseStrength = strength;
   }
 
-  function update(dt, timeSec, speedFactor, hasShield, isCrouching) {
-    shieldMesh.visible = Boolean(hasShield);
-    if (hasShield) {
-      shieldMesh.rotation.y += dt * 1.8;
-    }
-
+  function update(dt, timeSec, speedFactor, isCrouching) {
     if (impulseTimer > 0) {
       impulseTimer = Math.max(0, impulseTimer - dt);
       rig.position.y = Math.sin((impulseTimer / 0.16) * Math.PI) * impulseStrength;
@@ -419,31 +238,70 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
       rig.position.y = 0;
     }
 
-    // Keep head visually stabilized while torso & limbs move
-    const targetRoll = isCrouching ? 0.08 : Math.sin(timeSec * 12) * 0.025;
-    rig.rotation.z += (targetRoll - rig.rotation.z) * Math.min(1, dt * 18);
+    if (state === 'run') {
+      runPhase += dt * Math.max(8, 12.5 * speedFactor);
+      const s = Math.sin(runPhase);
+      const c = Math.cos(runPhase);
 
-    if (activeState === 'run') {
-      mixer.update(dt * Math.max(0.95, speedFactor * 1.18));
-      headPivot.rotation.x = -chestPivot.rotation.x * 0.65;
-      headPivot.rotation.y = Math.sin(timeSec * 8) * 0.04;
-    } else {
-      mixer.update(dt * 1.4);
-      headPivot.rotation.x = -chestPivot.rotation.x * 0.5;
+      // Pronounced leg & knee stride
+      hipsPivot.position.y = 0.92 + Math.abs(c) * 0.085;
+      leftLeg.hip.rotation.x = s * 1.05;
+      rightLeg.hip.rotation.x = -s * 1.05;
+      leftLeg.knee.rotation.x = Math.max(0, -c) * -1.25 - 0.15;
+      rightLeg.knee.rotation.x = Math.max(0, c) * -1.25 - 0.15;
+
+      // Counter-swinging arms
+      leftArm.shoulder.rotation.x = -s * 0.92;
+      rightArm.shoulder.rotation.x = s * 0.92;
+      leftArm.elbow.rotation.x = -0.65 - Math.max(0, c) * 0.45;
+      rightArm.elbow.rotation.x = -0.65 - Math.max(0, -c) * 0.45;
+
+      // Forward sprint lean & stabilized head
+      chestPivot.rotation.x = 0.18 + Math.abs(s) * 0.05;
+      chestPivot.rotation.y = s * 0.09;
+      headPivot.rotation.x = -chestPivot.rotation.x * 0.75;
+      headPivot.rotation.y = -s * 0.05;
+    } else if (state === 'jump') {
+      hipsPivot.position.y = 0.96;
+      chestPivot.rotation.x = -0.1;
+      chestPivot.rotation.y = 0;
+      leftLeg.hip.rotation.x = -0.78;
+      rightLeg.hip.rotation.x = 0.35;
+      leftLeg.knee.rotation.x = -0.85;
+      rightLeg.knee.rotation.x = -0.45;
+      leftArm.shoulder.rotation.x = -1.15;
+      rightArm.shoulder.rotation.x = -1.15;
+      leftArm.elbow.rotation.x = -0.45;
+      rightArm.elbow.rotation.x = -0.45;
+      headPivot.rotation.x = 0.1;
+    } else if (state === 'slide' || isCrouching) {
+      hipsPivot.position.y = 0.42;
+      chestPivot.rotation.x = -0.68;
+      chestPivot.rotation.y = 0;
+      leftLeg.hip.rotation.x = -1.45;
+      rightLeg.hip.rotation.x = -0.35;
+      leftLeg.knee.rotation.x = -0.08;
+      rightLeg.knee.rotation.x = -1.15;
+      leftArm.shoulder.rotation.x = 0.45;
+      rightArm.shoulder.rotation.x = -0.55;
+      leftArm.elbow.rotation.x = -0.5;
+      rightArm.elbow.rotation.x = -0.5;
+      headPivot.rotation.x = 0.48;
+    } else if (state === 'crash') {
+      hipsPivot.position.y = 0.65;
+      chestPivot.rotation.x = -0.9;
+      leftLeg.hip.rotation.x = -0.4;
+      rightLeg.hip.rotation.x = 0.3;
+      leftArm.shoulder.rotation.x = -1.3;
+      rightArm.shoulder.rotation.x = -1.3;
     }
   }
 
-  function applyTheme(cfg) {
-    jacketMat.color.setHex(cfg.color);
-    trimMat.color.setHex(cfg.accent);
-    soleMat.color.setHex(cfg.accent);
-  }
-
-  return { root, mixer, setState, triggerImpulse, update, applyTheme };
+  return { root, setState, triggerImpulse, update };
 }
 
 /**
- * Multi-car detailed 3D trains with sloped entry ramps and walkable roof decks.
+ * Blocky multi-car trains with doors, windows, wheels, sloped ramps, and clean roof decks.
  */
 export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}) {
   const group = new THREE.Group();
@@ -456,42 +314,46 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
 
   const hullMat = new THREE.MeshStandardMaterial({
     color: isPassenger ? 0xe2e8f0 : 0x334155,
-    roughness: 0.28,
-    metalness: 0.58
+    roughness: 0.35,
+    metalness: 0.45
   });
   const bandMat = new THREE.MeshStandardMaterial({
     color: isPassenger ? 0x0284c7 : 0xea580c,
-    roughness: 0.26,
-    metalness: 0.42
+    roughness: 0.32,
+    metalness: 0.35
+  });
+  const doorMat = new THREE.MeshStandardMaterial({
+    color: isPassenger ? 0x0f172a : 0x1e293b,
+    roughness: 0.4,
+    metalness: 0.6
   });
   const roofMat = new THREE.MeshStandardMaterial({
-    color: isPassenger ? 0x94a3b8 : 0x1e293b,
-    roughness: 0.38,
-    metalness: 0.65
+    color: isPassenger ? 0x64748b : 0x1e293b,
+    roughness: 0.48,
+    metalness: 0.55
   });
   const darkMetalMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
-    roughness: 0.48,
-    metalness: 0.8
+    roughness: 0.5,
+    metalness: 0.78
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
     emissive: isPassenger ? 0x38bdf8 : 0xf59e0b,
-    emissiveIntensity: 0.28,
-    roughness: 0.12,
-    metalness: 0.9
+    emissiveIntensity: 0.3,
+    roughness: 0.15,
+    metalness: 0.85
   });
   const rampMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     emissive: 0xb45309,
-    emissiveIntensity: 0.36,
-    roughness: 0.3,
-    metalness: 0.72
+    emissiveIntensity: 0.32,
+    roughness: 0.35,
+    metalness: 0.65
   });
 
   const wheels = [];
-  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.24, 18);
-  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelGeo = new THREE.BoxGeometry(0.28, 0.78, 0.78);
 
   for (let wIdx = 0; wIdx < wagons; wIdx++) {
     const centerZ = -totalLength / 2 + carLength / 2 + wIdx * carLength;
@@ -513,19 +375,24 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
 
     group.add(chassis, hull, band, roof, hvac);
 
-    for (const offsetZ of [-4.2, -1.4, 1.4, 4.2]) {
+    // Doors on each wagon side
+    for (const doorZ of [-3.2, 3.2]) {
       for (const side of [-1, 1]) {
-        const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 1.35), glassMat);
-        win.position.set(side * (width / 2 + 0.02), 2.48, centerZ + offsetZ);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.85, 1.15), doorMat);
+        door.position.set(side * (width / 2 + 0.02), 1.75, centerZ + doorZ);
+        group.add(door);
+      }
+    }
+
+    for (const offsetZ of [-5.2, -1.2, 1.2, 5.2]) {
+      for (const side of [-1, 1]) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.78, 1.25), glassMat);
+        win.position.set(side * (width / 2 + 0.02), 2.52, centerZ + offsetZ);
         group.add(win);
       }
     }
 
     for (const bOff of [-4.5, 4.5]) {
-      const bogie = new THREE.Mesh(new THREE.BoxGeometry(width - 0.3, 0.3, 2.4), darkMetalMat);
-      bogie.position.set(0, 0.42, centerZ + bOff);
-      group.add(bogie);
-
       for (const wOff of [-0.85, 0.85]) {
         for (const wx of [-width / 2 + 0.15, width / 2 - 0.15]) {
           const wheel = new THREE.Mesh(wheelGeo, darkMetalMat);
@@ -537,23 +404,9 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
     }
   }
 
-  const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xfef08a,
-    emissive: 0xfacc15,
-    emissiveIntensity: 1.55
-  });
-  for (const dir of [-1, 1]) {
-    for (const lx of [-0.85, 0.85]) {
-      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 12), lampMat);
-      lamp.rotation.x = Math.PI / 2;
-      lamp.position.set(lx, 1.15, dir * (totalLength / 2 - 0.15));
-      group.add(lamp);
-    }
-  }
-
   const ramps = [];
   const rampLength = 6.5;
-  const rampWidth = width - 0.16;
+  const rampWidth = width - 0.14;
 
   const addRampAtEnd = (endSign) => {
     const slopeAngle = Math.atan2(roofY, rampLength);
@@ -596,37 +449,32 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
 }
 
 /**
- * Upright standing metallic gold coin: cylinder axis lies horizontally along X so
- * its circular face stands vertically facing Z/X, and spinning around Y reveals
- * both the face and the thick metallic rim.
+ * Upright metallic gold coin rotating 360° around its vertical Y axis.
  */
 export function createCoinMesh() {
   const group = new THREE.Group();
   const goldMat = new THREE.MeshStandardMaterial({
     color: 0xffd700,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.68,
-    metalness: 0.92,
-    roughness: 0.14
+    emissiveIntensity: 0.65,
+    metalness: 0.9,
+    roughness: 0.16
   });
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0xfef08a,
     emissive: 0xfbbf24,
-    emissiveIntensity: 0.55,
-    metalness: 0.95,
-    roughness: 0.12
+    emissiveIntensity: 0.5,
+    metalness: 0.94,
+    roughness: 0.14
   });
 
-  const coinBody = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.18, 32), goldMat);
-  coinBody.rotation.z = Math.PI / 2; // Disc stands upright vertically
+  const coinBody = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.18, 28), goldMat);
+  coinBody.rotation.z = Math.PI / 2;
 
-  const outerRim = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.045, 12, 32), rimMat);
+  const outerRim = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.045, 10, 28), rimMat);
   outerRim.rotation.y = Math.PI / 2;
 
-  const innerEmbossedRing = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.04, 12, 28), rimMat);
-  innerEmbossedRing.rotation.y = Math.PI / 2;
-
-  group.add(coinBody, outerRim, innerEmbossedRing);
+  group.add(coinBody, outerRim);
   group.castShadow = true;
   return group;
 }
