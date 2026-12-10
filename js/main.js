@@ -62,7 +62,6 @@ function readImageFileAsDataUrl(file, cb) {
   reader.readAsDataURL(file);
 }
 
-// --- DOM ELEMENTS ---
 const authScreen = document.getElementById('auth-screen');
 const authFeedback = document.getElementById('auth-feedback');
 const formLogin = document.getElementById('form-login');
@@ -137,12 +136,12 @@ function refreshAllUI() {
   document.getElementById('top-avatar').src = av;
   document.getElementById('top-username').textContent = currentUser.displayName || currentUser.username;
   document.getElementById('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
-  document.getElementById('hud-gold-timer').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
+  hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
 
   document.getElementById('menu-gold').textContent = Math.floor(currentUser.gold);
   document.getElementById('menu-coins').textContent = Math.floor(runCoins);
   document.getElementById('shop-gold').textContent = Math.floor(currentUser.gold);
-  document.getElementById('hud-gold').textContent = Math.floor(currentUser.gold);
+  hudGoldEl.textContent = Math.floor(currentUser.gold);
 
   document.getElementById('prof-username-tag').textContent = `@${currentUser.username}`;
   document.getElementById('prof-avatar').src = profileAvatarDraft || av;
@@ -370,7 +369,6 @@ function renderLeaderboard() {
   });
 }
 
-// --- AUTH UI HANDLERS ---
 function switchAuthTab(tab) {
   document.querySelectorAll('#auth-screen .mc-tab').forEach((t) => t.classList.remove('active'));
   formLogin.classList.add('hidden');
@@ -488,7 +486,6 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
   showScreen(null);
 });
 
-// Profile editing
 document.getElementById('prof-avatar-file').addEventListener('change', (e) => {
   readImageFileAsDataUrl(e.target.files?.[0], (dataUrl) => {
     profileAvatarDraft = dataUrl;
@@ -513,7 +510,6 @@ document.getElementById('btn-save-profile').addEventListener('click', async () =
   }
 });
 
-// Navigation buttons
 document.getElementById('btn-shop').addEventListener('click', () => {
   refreshAllUI();
   showScreen('menu-shop');
@@ -572,7 +568,6 @@ document.getElementById('set-quality').addEventListener('change', async (e) => {
   applyQualitySettings();
 });
 
-// Server-side GOLD heartbeat every 5s
 setInterval(async () => {
   if (!currentUser || document.hidden) return;
   try {
@@ -583,15 +578,14 @@ setInterval(async () => {
     if (data.leaseId) tabLeaseId = data.leaseId;
     currentUser = data.user;
     document.getElementById('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
-    document.getElementById('hud-gold-timer').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
+    hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
     document.getElementById('menu-gold').textContent = Math.floor(currentUser.gold);
     document.getElementById('shop-gold').textContent = Math.floor(currentUser.gold);
-    document.getElementById('hud-gold').textContent = Math.floor(currentUser.gold);
+    hudGoldEl.textContent = Math.floor(currentUser.gold);
     document.getElementById('prof-gold').textContent = Math.floor(currentUser.gold);
   } catch {}
 }, 5000);
 
-// --- THREE.JS SCENE & WORLD ---
 const canvas = document.getElementById('game-canvas');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070d1b);
@@ -654,7 +648,6 @@ function applyQualitySettings() {
   dirLight.castShadow = high;
 }
 
-// --- PARTICLES & TRAILS ---
 const fxParticles = [];
 const burstGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
 const burstMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
@@ -677,13 +670,11 @@ function spawnBurst(x, y, z, colorHex = 0xfacc15, count = 8) {
   }
 }
 
-// --- ENTITIES (STRICTLY NO COINS ON TRAIN ROOFS OR RAMPS) ---
 const obstacles = [];
 const coins = [];
 
 const barrierMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35, metalness: 0.4 });
 const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.35, metalness: 0.3 });
-const crateMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72 });
 const overheadMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.35, metalness: 0.35 });
 
 function createObstacleMesh(type) {
@@ -695,12 +686,6 @@ function createObstacleMesh(type) {
     band.position.set(0, 0.62, 0);
     g.add(bar, band);
     return { mesh: g, hitW: 1.16, hitHalfZ: 0.24, minY: 0, maxY: 1.04 };
-  }
-  if (type === 'crate') {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.12, 1.75), crateMat);
-    box.position.set(0, 0.56, 0);
-    g.add(box);
-    return { mesh: g, hitW: 0.86, hitHalfZ: 0.84, minY: 0, maxY: 1.08 };
   }
   const beam = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.3, 1.2), overheadMat);
   beam.position.set(0, 2.45, 0);
@@ -745,8 +730,8 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 29, wagons = 
     lane: laneIdx,
     z: zPos,
     speedZ,
-    hitW: 1.25,
-    hitHalfZ: train.length / 2 - 0.15,
+    hitW: 1.22,
+    hitHalfZ: train.length / 2 - 0.12,
     minY: 0,
     maxY: train.height,
     announcedPass: false
@@ -774,7 +759,6 @@ function spawnObstacle(type, laneIdx, zPos) {
   });
 }
 
-// Never spawns coins on train roofs or in front of ramps; keeps plenty of coins on rails & side lanes
 function generateWave(sec, runSpeed) {
   const baseZ = -112;
   const trainLane = Math.floor(Math.random() * 3);
@@ -787,7 +771,6 @@ function generateWave(sec, runSpeed) {
     hasFrontRamp: true
   });
 
-  // Coins on rail lanes beside the train (never on train roof or ramp)
   spawnRailCoinLine(otherLanes[0], baseZ + 12, 5, 3.5, 0, 0.86);
 
   if (Math.random() < 0.65) {
@@ -813,7 +796,6 @@ function clearEntities() {
   fxParticles.length = 0;
 }
 
-// --- SINGLE-JUMP PHYSICS (NO DOUBLE JUMP) ---
 let phase = 'menu';
 let laneIdx = 1;
 let vy = 0;
@@ -832,7 +814,7 @@ function currentSupportHeight(x, z) {
   for (let i = 0; i < obstacles.length; i++) {
     const obs = obstacles[i];
     if (obs.kind !== 'train' || !obs.climbable) continue;
-    if (Math.abs(obs.mesh.position.x - x) > obs.hitW + 0.12) continue;
+    if (Math.abs(obs.mesh.position.x - x) > obs.hitW + 0.16) continue;
 
     const relZ = z - obs.z;
     for (let r = 0; r < obs.ramps.length; r++) {
@@ -845,7 +827,7 @@ function currentSupportHeight(x, z) {
         supportY = Math.max(supportY, progress * ramp.roofY);
       }
     }
-    if (Math.abs(relZ) <= obs.hitHalfZ + 0.25) {
+    if (Math.abs(relZ) <= obs.hitHalfZ + 0.35) {
       supportY = Math.max(supportY, obs.roofY);
     }
   }
@@ -876,14 +858,14 @@ function startRun() {
   railwayAudio.playChouChou();
 }
 
-// Strictly ONE jump per surface contact (rails, ramps, or train roofs)
 function triggerSingleJump() {
   if (phase !== 'playing') return;
   const groundY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
-  const onSurface = grounded || playerHolder.position.y <= groundY + 0.14;
+  const onSurface = grounded || playerHolder.position.y <= groundY + 0.18;
+  // Strictement 1 seul saut par contact (pas de double saut en plein air)
   if (!onSurface) return;
 
-  vy = 14.0;
+  vy = 16.0;
   grounded = false;
   wasOnTrain = false;
   crouchTimer = 0;
@@ -1034,7 +1016,7 @@ function animate(now) {
     const isCrouching = crouchTimer > 0;
 
     const supportY = currentSupportHeight(playerHolder.position.x, playerHolder.position.z);
-    const canLandOnRoof = supportY > 0.15 && playerHolder.position.y <= supportY + 0.24 && vy <= 1.2;
+    const canLandOnRoof = supportY > 0.15 && playerHolder.position.y <= supportY + 0.48 && vy <= 4.0;
 
     if (canLandOnRoof) {
       if (!grounded || !wasOnTrain) railwayAudio.playLand(true);
@@ -1053,16 +1035,15 @@ function animate(now) {
         wasOnTrain = false;
       } else {
         grounded = false;
-        if (playerHolder.position.y < supportY - 0.1) wasOnTrain = false;
+        if (playerHolder.position.y < supportY - 0.15) wasOnTrain = false;
       }
     }
 
-    const canJumpNow = grounded || playerHolder.position.y <= supportY + 0.14;
+    const canJumpNow = grounded || playerHolder.position.y <= supportY + 0.18;
     hudJumpStateEl.textContent = canJumpNow
       ? '1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)'
       : 'EN L’AIR — 0 SAUT RESTANT';
 
-    // Cosmetic trail particles
     const trailColor =
       currentUser.selectedTrail === 'cyan'
         ? 0x38bdf8
@@ -1075,7 +1056,7 @@ function animate(now) {
       trailTimer -= dt;
       if (trailTimer <= 0) {
         trailTimer = 0.08;
-        spawnBurst(playerHolder.position.x, playerHolder.position.y + 0.8, playerHolder.position.z + 0.3, trailColor, 2);
+        spawnBurst(playerHolder.position.x, playerHolder.position.y + 0.8, playerHolder.position.z + 0.35, trailColor, 2);
       }
     }
 
@@ -1114,7 +1095,7 @@ function animate(now) {
         spawnBurst(c.x, liveY, c.z, 0xfacc15, 8);
         runCoins += 1;
         score += 30;
-        noCoinMs = 0; // Resets the no-coin streak when a coin is collected
+        noCoinMs = 0;
         scene.remove(c.mesh);
         coins.splice(i, 1);
       } else if (c.z > 18) {
@@ -1137,15 +1118,21 @@ function animate(now) {
         w.rotation.x += (runSpeed + obs.speedZ) * dt * 2.4;
       }
 
-      if (obs.kind === 'train' && obs.climbable && wasOnTrain && Math.abs(obs.mesh.position.x - pX) < obs.hitW) {
+      const onClimbableTrain =
+        obs.kind === 'train' &&
+        obs.climbable &&
+        Math.abs(obs.mesh.position.x - pX) < obs.hitW + 0.14 &&
+        pBot >= obs.roofY - 0.52;
+
+      if (onClimbableTrain) {
         continue;
       }
 
       const dz = Math.abs(obs.z - pZ);
       const dx = Math.abs(obs.mesh.position.x - pX);
-      const dy = pTop >= obs.minY + 0.06 && pBot <= obs.maxY - 0.04;
+      const dy = pTop >= obs.minY + 0.08 && pBot <= obs.maxY - 0.06;
 
-      if (dz < obs.hitHalfZ + 0.35 && dx < obs.hitW && dy) {
+      if (dz < obs.hitHalfZ + 0.32 && dx < obs.hitW && dy) {
         endRun(obs.kind === 'train' ? 'Collision avec un train !' : 'Collision avec un obstacle !');
         break;
       } else if (obs.z - obs.hitHalfZ > 22) {
@@ -1170,7 +1157,6 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 
-// Initial session check
 (async function boot() {
   try {
     const data = await api('/api/me');

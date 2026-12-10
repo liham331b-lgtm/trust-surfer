@@ -42,7 +42,6 @@ function createPixelBlockTexture(baseHex, accentHex, mode = 'torso') {
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 64, 64);
 
-  // Subtle voxel pixel grid & bevels
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
   for (let y = 0; y < 64; y += 8) {
     for (let x = 0; x < 64; x += 8) {
@@ -65,13 +64,11 @@ function createPixelBlockTexture(baseHex, accentHex, mode = 'torso') {
   return tex;
 }
 
-/**
- * Stylized blocky humanoid character with prominent animated legs, knees, arms & torso.
- */
 export function createHumanoidRunner(charConfig, externalGltf = null) {
   if (externalGltf && externalGltf.scene) {
     const root = new THREE.Group();
     const model = externalGltf.scene.clone(true);
+    model.rotation.y = Math.PI;
     root.add(model);
     const mixer = new THREE.AnimationMixer(model);
     return {
@@ -88,6 +85,8 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
 
   const root = new THREE.Group();
   const rig = new THREE.Group();
+  // Oriente le personnage vers -Z (dans le sens de la course, loin de la caméra située en +Z)
+  rig.rotation.y = Math.PI;
   root.add(rig);
 
   const bodyHex = '#' + charConfig.body.toString(16).padStart(6, '0');
@@ -120,12 +119,10 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   torsoBlock.position.set(0, 0.34, 0);
   chestPivot.add(torsoBlock);
 
-  // Backpack accessory
   const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.2), accentMat);
-  backpack.position.set(0, 0.38, -0.26);
+  backpack.position.set(0, 0.38, 0.26);
   chestPivot.add(backpack);
 
-  // Blocky Head + eyes + hair cap
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 0.7, 0);
   chestPivot.add(headPivot);
@@ -135,23 +132,22 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   headPivot.add(headBlock);
 
   const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.18, 0.58), hairMat);
-  hairTop.position.set(0, 0.52, -0.01);
+  hairTop.position.set(0, 0.52, 0.01);
   const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.44, 0.14), hairMat);
-  hairBack.position.set(0, 0.31, -0.23);
+  hairBack.position.set(0, 0.31, 0.23);
   headPivot.add(hairTop, hairBack);
 
   const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), eyeWhiteMat);
-  eyeL.position.set(-0.13, 0.28, 0.275);
+  eyeL.position.set(-0.13, 0.28, -0.275);
   const pupilL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.08, 0.05), pupilMat);
-  pupilL.position.set(-0.115, 0.28, 0.28);
+  pupilL.position.set(-0.115, 0.28, -0.28);
 
   const eyeR = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.04), eyeWhiteMat);
-  eyeR.position.set(0.13, 0.28, 0.275);
+  eyeR.position.set(0.13, 0.28, -0.275);
   const pupilR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.08, 0.05), pupilMat);
-  pupilR.position.set(0.115, 0.28, 0.28);
+  pupilR.position.set(0.115, 0.28, -0.28);
   headPivot.add(eyeL, pupilL, eyeR, pupilR);
 
-  // Arms & hands
   function buildBlockArm(side) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.43, 0.6, 0);
@@ -170,7 +166,7 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     elbow.add(forearm);
 
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.2), accentMat);
-    hand.position.set(0, -0.3, 0.02);
+    hand.position.set(0, -0.3, -0.02);
     elbow.add(hand);
 
     return { shoulder, elbow };
@@ -179,7 +175,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   const leftArm = buildBlockArm(-1);
   const rightArm = buildBlockArm(1);
 
-  // Legs with upper leg, knee hinge, lower leg & blocky sneakers for strong run cycle
   function buildBlockLeg(side) {
     const hip = new THREE.Group();
     hip.position.set(side * 0.16, -0.06, 0);
@@ -198,9 +193,9 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
     knee.add(shin);
 
     const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.38), shoeMat);
-    shoe.position.set(0, -0.41, 0.06);
+    shoe.position.set(0, -0.41, -0.06);
     const sole = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.4), accentMat);
-    sole.position.set(0, -0.47, 0.06);
+    sole.position.set(0, -0.47, -0.06);
     knee.add(shoe, sole);
 
     return { hip, knee };
@@ -243,20 +238,17 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
       const s = Math.sin(runPhase);
       const c = Math.cos(runPhase);
 
-      // Pronounced leg & knee stride
       hipsPivot.position.y = 0.92 + Math.abs(c) * 0.085;
       leftLeg.hip.rotation.x = s * 1.05;
       rightLeg.hip.rotation.x = -s * 1.05;
       leftLeg.knee.rotation.x = Math.max(0, -c) * -1.25 - 0.15;
       rightLeg.knee.rotation.x = Math.max(0, c) * -1.25 - 0.15;
 
-      // Counter-swinging arms
       leftArm.shoulder.rotation.x = -s * 0.92;
       rightArm.shoulder.rotation.x = s * 0.92;
       leftArm.elbow.rotation.x = -0.65 - Math.max(0, c) * 0.45;
       rightArm.elbow.rotation.x = -0.65 - Math.max(0, -c) * 0.45;
 
-      // Forward sprint lean & stabilized head
       chestPivot.rotation.x = 0.18 + Math.abs(s) * 0.05;
       chestPivot.rotation.y = s * 0.09;
       headPivot.rotation.x = -chestPivot.rotation.x * 0.75;
@@ -300,9 +292,6 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   return { root, setState, triggerImpulse, update };
 }
 
-/**
- * Blocky multi-car trains with doors, windows, wheels, sloped ramps, and clean roof decks.
- */
 export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}) {
   const group = new THREE.Group();
   const isPassenger = kind === 'passenger';
@@ -375,7 +364,6 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
 
     group.add(chassis, hull, band, roof, hvac);
 
-    // Doors on each wagon side
     for (const doorZ of [-3.2, 3.2]) {
       for (const side of [-1, 1]) {
         const door = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.85, 1.15), doorMat);
@@ -405,7 +393,7 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
   }
 
   const ramps = [];
-  const rampLength = 6.5;
+  const rampLength = 7.5;
   const rampWidth = width - 0.14;
 
   const addRampAtEnd = (endSign) => {
@@ -448,9 +436,6 @@ export function createDetailedTrain(kind = 'passenger', wagons = 2, options = {}
   };
 }
 
-/**
- * Upright metallic gold coin rotating 360° around its vertical Y axis.
- */
 export function createCoinMesh() {
   const group = new THREE.Group();
   const goldMat = new THREE.MeshStandardMaterial({
