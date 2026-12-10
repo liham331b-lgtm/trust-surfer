@@ -68,7 +68,7 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
   if (externalGltf && externalGltf.scene) {
     const root = new THREE.Group();
     const model = externalGltf.scene.clone(true);
-    model.rotation.y = Math.PI;
+    model.rotation.y = 0;
     root.add(model);
     const mixer = new THREE.AnimationMixer(model);
     return {
@@ -85,8 +85,8 @@ export function createHumanoidRunner(charConfig, externalGltf = null) {
 
   const root = new THREE.Group();
   const rig = new THREE.Group();
-  // Oriente le personnage vers -Z (sens de la course, loin de la caméra en +Z)
-  rig.rotation.y = Math.PI;
+  // Avant (yeux et chaussures) sur -Z, arrière (sac à dos et nuque) sur +Z
+  rig.rotation.y = 0;
   root.add(rig);
 
   const bodyHex = '#' + charConfig.body.toString(16).padStart(6, '0');
