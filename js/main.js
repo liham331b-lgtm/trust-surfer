@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import { BLOCK_CHARACTERS, COSMETIC_ITEMS, tryLoadGLB, createHumanoidRunner, createDetailedTrain, createCoinMesh } from './assets3d.js';
+import {
+  BLOCK_CHARACTERS,
+  COSMETIC_ITEMS,
+  tryLoadGLB,
+  createHumanoidRunner,
+  createDetailedTrain,
+  createCoinMesh
+} from './assets3d.js';
 import { createRailwayWorld, RAIL_LANES } from './worldBuilder.js';
 import { RailwayAudio } from './audioRailway.js';
 
@@ -20,6 +27,19 @@ let profileAvatarDraft = '';
 let activeLeaderboardTab = 'nocoin';
 let leaderboardCache = { byNoCoin: [], byScore: [], byTime: [] };
 let dayCycleMode = 'auto'; // 'auto' | 'day' | 'night'
+
+let phase = 'menu';
+let laneIdx = 1;
+let vy = 0;
+let crouchTimer = 0;
+let grounded = true;
+let wasOnTrain = false;
+let elapsedMs = 0;
+let noCoinMs = 0;
+let runCoins = 0;
+let score = 0;
+let waveTimer = 0.6;
+let trailTimer = 0;
 
 const railwayAudio = new RailwayAudio(() => Boolean(currentUser?.settings?.sound ?? true));
 
@@ -43,28 +63,6 @@ async function api(path, options = {}) {
     throw new Error(data.error || `Erreur HTTP ${res.status}`);
   }
   return data;
-}
-
-function readImageFileAsDataUrl(file, cb) {
-  if (!file) return;
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-    setAuthFeedback('Format accepté : PNG, JPG ou WEBP.', 'error');
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const c = document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 128, 128);
-      cb(c.toDataURL('image/jpeg', 0.82));
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
 }
 
 const authScreen = byId('auth-screen');
@@ -103,14 +101,40 @@ function setAuthFeedback(msg, type = 'error') {
   authFeedback.className = `mc-feedback ${type}`;
 }
 
+function readImageFileAsDataUrl(file, cb) {
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    setAuthFeedback('Format accepté : PNG, JPG ou WEBP.', 'error');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, 128, 128);
+      cb(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
 function showScreen(screenId) {
   if (!currentUser) {
     authScreen?.classList.remove('hidden');
     authScreen?.classList.add('active');
-    Object.values(overlays).forEach((el) => el?.classList.add('hidden'));
+    Object.values(overlays).forEach((el) => {
+      el?.classList.add('hidden');
+      el?.classList.remove('active');
+    });
     hudEl?.classList.add('hidden');
     return;
   }
+
   authScreen?.classList.add('hidden');
   authScreen?.classList.remove('active');
 
@@ -145,7 +169,7 @@ function refreshAllUI() {
   if (hudGoldTimerEl) hudGoldTimerEl.textContent = `+1 GOLD dans ${currentUser.nextGoldInSec || 30}s`;
 
   if (byId('menu-gold')) byId('menu-gold').textContent = Math.floor(currentUser.gold || 0);
-  if (byId('menu-coins')) byId('menu-coins').textContent = Math.floor(runCoins || 0);
+  if (byId('menu-coins')) byId('menu-coins').textContent = Math.floor(currentUser.coins || runCoins || 0);
   if (byId('shop-gold')) byId('shop-gold').textContent = Math.floor(currentUser.gold || 0);
   if (hudGoldEl) hudGoldEl.textContent = Math.floor(currentUser.gold || 0);
 
@@ -208,7 +232,10 @@ function renderShop() {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
-          const data = await api('/api/shop/equip', { method: 'POST', body: JSON.stringify({ itemId: ch.id }) });
+          const data = await api('/api/shop/equip', {
+            method: 'POST',
+            body: JSON.stringify({ itemId: ch.id })
+          });
           currentUser = data.user;
           railwayAudio.playLaneSwitch();
           refreshAllUI();
@@ -274,7 +301,10 @@ function renderShop() {
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
-          const data = await api('/api/shop/equip', { method: 'POST', body: JSON.stringify({ itemId: item.id }) });
+          const data = await api('/api/shop/equip', {
+            method: 'POST',
+            body: JSON.stringify({ itemId: item.id })
+          });
           currentUser = data.user;
           railwayAudio.playLaneSwitch();
           refreshAllUI();
@@ -359,12 +389,12 @@ function renderLeaderboard() {
 
     const av = document.createElement('img');
     av.className = 'mc-avatar sm';
-    av.src = r.avatarData || DEFAULT_AVATAR;
-    av.alt = r.displayName || r.username;
+    av.src = r.avatar_data || r.avatarData || DEFAULT_AVATAR;
+    av.alt = r.display_name || r.displayName || r.username;
 
     const name = document.createElement('div');
     name.className = 'lb-name';
-    name.textContent = r.displayName || r.username;
+    name.textContent = r.display_name || r.displayName || r.username;
 
     const val = document.createElement('div');
     val.className = 'lb-val';
@@ -391,9 +421,6 @@ function switchAuthTab(tab) {
   if (tab === 'register') {
     byId('tab-register')?.classList.add('active');
     formRegister?.classList.remove('hidden');
-  } else if (tab === 'recover') {
-    byId('tab-recover')?.classList.add('active');
-    formRecover?.classList.remove('hidden');
   } else {
     byId('tab-login')?.classList.add('active');
     formLogin?.classList.remove('hidden');
@@ -401,9 +428,12 @@ function switchAuthTab(tab) {
 }
 
 function bindAllUIEvents() {
+  // Désactivation complète de la récupération de mot de passe
+  byId('tab-recover')?.classList.add('hidden');
+  formRecover?.classList.add('hidden');
+
   byId('tab-login')?.addEventListener('click', () => switchAuthTab('login'));
   byId('tab-register')?.addEventListener('click', () => switchAuthTab('register'));
-  byId('tab-recover')?.addEventListener('click', () => switchAuthTab('recover'));
 
   byId('toggle-login-pw')?.addEventListener('click', () => {
     const inp = byId('login-password');
@@ -472,23 +502,6 @@ function bindAllUIEvents() {
     }
   });
 
-  formRecover?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    setAuthFeedback('');
-    try {
-      const email = (byId('rec-email')?.value || '').trim();
-      const newPassword = byId('rec-password')?.value || '';
-      const data = await api('/api/auth/recover', {
-        method: 'POST',
-        body: JSON.stringify({ email, newPassword })
-      });
-      setAuthFeedback(data.message || 'Mot de passe mis à jour.', 'ok');
-      switchAuthTab('login');
-    } catch (err) {
-      setAuthFeedback(err.message, 'error');
-    }
-  });
-
   byId('btn-logout')?.addEventListener('click', async () => {
     phase = 'menu';
     clearEntities();
@@ -512,7 +525,10 @@ function bindAllUIEvents() {
     const payload = { displayName };
     if (profileAvatarDraft) payload.avatarData = profileAvatarDraft;
     try {
-      const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify(payload) });
+      const data = await api('/api/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
       currentUser = data.user;
       profileAvatarDraft = '';
       railwayAudio.playCoinPickup();
@@ -574,18 +590,24 @@ function bindAllUIEvents() {
 
   byId('set-sound')?.addEventListener('change', async (e) => {
     if (!currentUser) return;
-    const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ settings: { sound: e.target.checked } }) });
+    const data = await api('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { sound: e.target.checked } })
+    });
     currentUser = data.user;
   });
 
   byId('set-quality')?.addEventListener('change', async (e) => {
     if (!currentUser) return;
-    const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ settings: { highQuality: e.target.checked } }) });
+    const data = await api('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { highQuality: e.target.checked } })
+    });
     currentUser = data.user;
     applyQualitySettings();
   });
 
-  // Raccourci pratique : touche T pour basculer Auto / Jour / Nuit à tout moment
+  // Touche T : bascule Auto / Jour / Nuit
   window.addEventListener('keydown', (e) => {
     if (e.key === 't' || e.key === 'T') {
       dayCycleMode = dayCycleMode === 'auto' ? 'day' : dayCycleMode === 'day' ? 'night' : 'auto';
@@ -599,7 +621,10 @@ bindAllUIEvents();
 setInterval(async () => {
   if (!currentUser || document.hidden) return;
   try {
-    const data = await api('/api/gold/tick', { method: 'POST', body: JSON.stringify({ leaseId: tabLeaseId }) });
+    const data = await api('/api/gold/tick', {
+      method: 'POST',
+      body: JSON.stringify({ leaseId: tabLeaseId })
+    });
     if (data.leaseId) tabLeaseId = data.leaseId;
     currentUser = data.user;
     if (byId('top-gold-countdown')) byId('top-gold-countdown').textContent = `+1 GOLD dans ${currentUser.nextGoldInSec}s`;
@@ -656,7 +681,7 @@ dirLight.shadow.camera.top = dCam;
 dirLight.shadow.camera.bottom = -dCam;
 scene.add(dirLight);
 
-let currentDayFactor = 0; // 0 = Nuit, 1 = Jour plein
+let currentDayFactor = 0;
 function updateDayNightTheme(runSec, isPlaying) {
   let targetDayFactor = 0.25;
   if (dayCycleMode === 'day') {
@@ -664,7 +689,6 @@ function updateDayNightTheme(runSec, isPlaying) {
   } else if (dayCycleMode === 'night') {
     targetDayFactor = 0;
   } else if (isPlaying) {
-    // Alternance fluide Jour / Nuit toutes les ~35 secondes en course
     targetDayFactor = 0.5 + 0.5 * Math.sin((runSec / 35) * Math.PI * 2 - Math.PI / 2);
   } else {
     const hour = new Date().getHours();
@@ -743,7 +767,14 @@ function spawnBurst(x, y, z, colorHex = 0xfacc15, count = 8) {
     m.position.set(x, y, z);
     const a = (i / count) * Math.PI * 2;
     scene.add(m);
-    fxParticles.push({ mesh: m, vx: Math.cos(a) * 3.2, vy: 2.2 + Math.random() * 2.5, vz: Math.sin(a) * 3.2, life: 0.32, maxLife: 0.32 });
+    fxParticles.push({
+      mesh: m,
+      vx: Math.cos(a) * 3.2,
+      vy: 2.2 + Math.random() * 2.5,
+      vz: Math.sin(a) * 3.2,
+      life: 0.32,
+      maxLife: 0.32
+    });
   }
 }
 
@@ -770,16 +801,16 @@ function createObstacleMesh(type) {
   return { mesh: g, hitW: 1.24, hitHalfZ: 0.56, minY: 1.82, maxY: 3.1 };
 }
 
-function spawnCoinAt(x, y, z, phase = 0) {
+function spawnCoinAt(x, y, z, phaseOffset = 0) {
   const coin = createCoinMesh();
   coin.position.set(x, y, z);
-  coin.rotation.y = phase;
+  coin.rotation.y = phaseOffset;
   scene.add(coin);
-  coins.push({ mesh: coin, x, y, z, phase });
+  coins.push({ mesh: coin, x, y, z, phase: phaseOffset });
 }
 
-function spawnRailCoinLine(laneIdx, startZ, count, spacing = 3.4, arcLift = 0, baseY = 0.86) {
-  const x = RAIL_LANES[laneIdx];
+function spawnRailCoinLine(laneIdxVal, startZ, count, spacing = 3.4, arcLift = 0, baseY = 0.86) {
+  const x = RAIL_LANES[laneIdxVal];
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? i / (count - 1) : 0.5;
     const y = baseY + (arcLift > 0 ? Math.sin(t * Math.PI) * arcLift : 0);
@@ -787,9 +818,9 @@ function spawnRailCoinLine(laneIdx, startZ, count, spacing = 3.4, arcLift = 0, b
   }
 }
 
-function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 29, wagons = 2, options = {}) {
+function spawnTrain(laneIdxVal, zPos, mode = 'stationary', runSpeed = 29, wagons = 2, options = {}) {
   const train = createDetailedTrain(Math.random() < 0.6 ? 'passenger' : 'freight', wagons, options);
-  train.group.position.set(RAIL_LANES[laneIdx], 0, zPos);
+  train.group.position.set(RAIL_LANES[laneIdxVal], 0, zPos);
   scene.add(train.group);
 
   let speedZ = 0;
@@ -804,7 +835,7 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 29, wagons = 
     ramps: train.ramps || [],
     roofY: train.roofY,
     climbable: Boolean(options.climbable),
-    lane: laneIdx,
+    lane: laneIdxVal,
     z: zPos,
     speedZ,
     hitW: 1.22,
@@ -815,9 +846,9 @@ function spawnTrain(laneIdx, zPos, mode = 'stationary', runSpeed = 29, wagons = 
   });
 }
 
-function spawnObstacle(type, laneIdx, zPos) {
+function spawnObstacle(type, laneIdxVal, zPos) {
   const spec = createObstacleMesh(type);
-  spec.mesh.position.set(RAIL_LANES[laneIdx], 0, zPos);
+  spec.mesh.position.set(RAIL_LANES[laneIdxVal], 0, zPos);
   scene.add(spec.mesh);
   obstacles.push({
     kind: type,
@@ -826,7 +857,7 @@ function spawnObstacle(type, laneIdx, zPos) {
     ramps: [],
     roofY: 0,
     climbable: false,
-    lane: laneIdx,
+    lane: laneIdxVal,
     z: zPos,
     speedZ: 0,
     hitW: spec.hitW,
@@ -842,7 +873,11 @@ function generateWave(sec, runSpeed) {
   const otherLanes = [0, 1, 2].filter((l) => l !== trainLane);
 
   const wagons = 2 + (Math.random() < 0.45 ? 1 : 0);
-  spawnTrain(trainLane, baseZ, 'stationary', runSpeed, wagons, { climbable: true, hasRearRamp: true, hasFrontRamp: true });
+  spawnTrain(trainLane, baseZ, 'stationary', runSpeed, wagons, {
+    climbable: true,
+    hasRearRamp: true,
+    hasFrontRamp: true
+  });
 
   spawnRailCoinLine(otherLanes[0], baseZ + 12, 5, 3.5, 0, 0.86);
 
@@ -868,19 +903,6 @@ function clearEntities() {
   fxParticles.forEach((p) => scene.remove(p.mesh));
   fxParticles.length = 0;
 }
-
-let phase = 'menu';
-let laneIdx = 1;
-let vy = 0;
-let crouchTimer = 0;
-let grounded = true;
-let wasOnTrain = false;
-let elapsedMs = 0;
-let noCoinMs = 0;
-let runCoins = 0;
-let score = 0;
-let waveTimer = 0.6;
-let trailTimer = 0;
 
 function currentSupportHeight(x, z) {
   let supportY = 0;
@@ -980,7 +1002,12 @@ async function endRun(reason) {
     try {
       const data = await api('/api/runs/submit', {
         method: 'POST',
-        body: JSON.stringify({ score: finalScore, timeMs: finalTime, noCoinMs: finalNoCoin })
+        body: JSON.stringify({
+          score: finalScore,
+          timeMs: finalTime,
+          noCoinMs: finalNoCoin,
+          coins: runCoins
+        })
       });
       currentUser = data.user;
       refreshAllUI();
@@ -1012,25 +1039,33 @@ window.addEventListener('keydown', (e) => {
 
 let touchX = 0;
 let touchY = 0;
-window.addEventListener('touchstart', (e) => {
-  if (e.touches.length > 0) {
-    touchX = e.touches[0].clientX;
-    touchY = e.touches[0].clientY;
-  }
-}, { passive: true });
+window.addEventListener(
+  'touchstart',
+  (e) => {
+    if (e.touches.length > 0) {
+      touchX = e.touches[0].clientX;
+      touchY = e.touches[0].clientY;
+    }
+  },
+  { passive: true }
+);
 
-window.addEventListener('touchend', (e) => {
-  if (!currentUser || phase !== 'playing' || e.changedTouches.length === 0) return;
-  const dx = e.changedTouches[0].clientX - touchX;
-  const dy = e.changedTouches[0].clientY - touchY;
-  if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 24) {
-    laneIdx = dx < 0 ? Math.max(0, laneIdx - 1) : Math.min(2, laneIdx + 1);
-    railwayAudio.playLaneSwitch();
-  } else if (Math.abs(dy) > 24) {
-    if (dy < 0) triggerSingleJump();
-    else triggerSlide();
-  }
-}, { passive: true });
+window.addEventListener(
+  'touchend',
+  (e) => {
+    if (!currentUser || phase !== 'playing' || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    const dy = e.changedTouches[0].clientY - touchY;
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 24) {
+      laneIdx = dx < 0 ? Math.max(0, laneIdx - 1) : Math.min(2, laneIdx + 1);
+      railwayAudio.playLaneSwitch();
+    } else if (Math.abs(dy) > 24) {
+      if (dy < 0) triggerSingleJump();
+      else triggerSlide();
+    }
+  },
+  { passive: true }
+);
 
 window.addEventListener('resize', () => {
   if (!renderer) return;
@@ -1101,7 +1136,9 @@ function animate(now) {
 
     const canJumpNow = grounded || playerHolder.position.y <= supportY + 0.18;
     if (hudJumpStateEl) {
-      hudJumpStateEl.textContent = canJumpNow ? '1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)' : 'EN L’AIR — 0 SAUT RESTANT';
+      hudJumpStateEl.textContent = canJumpNow
+        ? '1 SAUT DISPONIBLE (PAS DE DOUBLE SAUT)'
+        : 'EN L’AIR — 0 SAUT RESTANT';
     }
 
     const trailColor =
@@ -1116,7 +1153,13 @@ function animate(now) {
       trailTimer -= dt;
       if (trailTimer <= 0) {
         trailTimer = 0.08;
-        spawnBurst(playerHolder.position.x, playerHolder.position.y + 0.8, playerHolder.position.z + 0.35, trailColor, 2);
+        spawnBurst(
+          playerHolder.position.x,
+          playerHolder.position.y + 0.8,
+          playerHolder.position.z + 0.35,
+          trailColor,
+          2
+        );
       }
     }
 
@@ -1150,7 +1193,12 @@ function animate(now) {
       c.mesh.position.y = liveY;
       c.mesh.rotation.y += dt * 4.4;
 
-      if (Math.abs(c.z - pZ) < 0.58 && Math.abs(c.x - pX) < 0.72 && pTop >= liveY - 0.6 && pBot <= liveY + 0.6) {
+      if (
+        Math.abs(c.z - pZ) < 0.58 &&
+        Math.abs(c.x - pX) < 0.72 &&
+        pTop >= liveY - 0.6 &&
+        pBot <= liveY + 0.6
+      ) {
         railwayAudio.playCoinPickup();
         spawnBurst(c.x, liveY, c.z, 0xfacc15, 8);
         runCoins += 1;
@@ -1221,7 +1269,9 @@ function animate(now) {
     const data = await api('/api/me');
     currentUser = data.user;
     tabLeaseId = data.leaseId || '';
-    if (byId('prof-display-name')) byId('prof-display-name').value = currentUser.displayName || currentUser.username;
+    if (byId('prof-display-name')) {
+      byId('prof-display-name').value = currentUser.displayName || currentUser.username;
+    }
     refreshAllUI();
     showScreen('menu-main');
     fetchLeaderboard();
